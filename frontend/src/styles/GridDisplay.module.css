@@ -1,0 +1,70 @@
+.gridContainer {
+  display: grid;
+  grid-template-columns: auto repeat(12, 1fr); /* 12 columns + 1 for row headers */
+  grid-gap: 0.5rem;
+  max-width: 100%;
+}
+
+.headerRow {
+  display: contents;
+}
+
+.topHeaderCell {
+  display: flex;
+  align-items: center; /* Center content vertically */
+  justify-content: center; /* Center content horizontally */
+  text-align: center;
+  font-weight: bold;
+}
+
+.leftHeaderCell {
+  display: flex;
+  align-items: center; /* Center content vertically */
+  justify-content: center; /* Center content horizontally */
+  text-align: center;
+  font-weight: bold;
+}
+
+.row {
+  display: contents; /* Ensures the row behaves as part of the main grid */
+}
+
+.qrText {
+  font-size: 10px; /* Smaller font size */
+  text-align: center;
+  color: #333;
+  padding: 2px;
+}
+
+.well {
+  width: 75px;
+  height: 50px;
+  border: 1px solid #ccc;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: #f4f4f4;
+  border-radius: 4px;
+  position: relative;
+  text-align: center;
+  overflow: hidden;
+}
+
+.emptyCell {
+  background-color: transparent;
+}
+
+.qrCode {
+  width: 40px;
+  height: 40px;
+}
+
+.failed {
+  background-color: red;
+}
+
+.empty {
+  color: #888;
+  font-size: 12px;
+  text-align: center;
+}
