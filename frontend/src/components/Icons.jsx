@@ -10,3 +10,5 @@ export const ListIcon = ({ size }) => svg(<><path d="M9 6h11M9 12h11M9 18h11" />
 export const PlusIcon = ({ size }) => svg(<path d="M12 5v14M5 12h14" />, size);
 export const EditIcon = ({ size }) => svg(<path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4" />, size);
 export const CloseIcon = ({ size }) => svg(<path d="M6 6l12 12M18 6L6 18" />, size);
+export const LockIcon = ({ size }) => svg(<><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></>, size);
+export const UnlockIcon = ({ size }) => svg(<><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 0 1 7-2.6" /></>, size);

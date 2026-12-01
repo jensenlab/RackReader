@@ -3,7 +3,7 @@ import { api } from "../api";
 import WellGrid from "./WellGrid";
 import ImportPanel from "./ImportPanel";
 import { useAsk } from "./Ask";
-import { BoxIcon, FolderIcon, GridIcon, ListIcon, PlusIcon } from "./Icons";
+import { BoxIcon, FolderIcon, GridIcon, ListIcon, LockIcon, PlusIcon, UnlockIcon } from "./Icons";
 
 const SIZES = [["8 × 12 (96 tubes)", 8, 12], ["9 × 9 (81 tubes)", 9, 9], ["10 × 10 (100 tubes)", 10, 10], ["5 × 5 (25 tubes)", 5, 5]];
 const join = (path, name) => (path === "/" ? "" : path) + "/" + name;
@@ -201,6 +201,7 @@ function BoxView({ code, focus, onBack, act, onChanged }) {
   const [name, setName] = useState("");
   const [place, setPlace] = useState("");
   const [last, setLast] = useState("");
+  const [unlocked, setUnlocked] = useState(false); // tubes can only be moved, added or removed while unlocked
   const [folders, setFolders] = useState([]);
   useEffect(() => { api.folders().then((r) => setFolders(r.folders)).catch(() => {}); }, []);
   const load = useCallback(() => act(api.box(code)).then((b) => { if (b) { setBox(b); setName(b.name); setPlace(b.place); } }), [code, act]);
@@ -228,18 +229,22 @@ function BoxView({ code, focus, onBack, act, onChanged }) {
       <div className="bar">
         <label>Box name<input value={name} onChange={(e) => setName(e.target.value)} onBlur={() => name !== box.name && save({ name })} /></label>
         <label>Where it is kept (folders, like /Freezer 2/Shelf 3)<input list="folders" value={place} onChange={(e) => setPlace(e.target.value)} onBlur={() => place !== box.place && save({ place })} /></label>
+        <button className={unlocked ? "primary" : ""} title={unlocked ? "Lock to prevent accidental changes" : "Unlock to move, add or remove tubes"} onClick={() => setUnlocked(!unlocked)}>
+          {unlocked ? <UnlockIcon size={16} /> : <LockIcon size={16} />} {unlocked ? "Unlocked: lock" : "Locked: unlock to rearrange"}
+        </button>
         <small className="muted mono">{box.linked ? box.barcode : "Listed in a spreadsheet: no rack has been scanned for it yet"}</small>
       </div>
       <datalist id="folders">{folders.map((f) => <option key={f} value={f} />)}</datalist>
       <div className="rackcols boxcols">
         <div className="wells" style={{ aspectRatio: (box.cols + 1) / (box.rows + 1), maxWidth: `calc((100dvh - 250px) * ${(box.cols + 1) / (box.rows + 1)})` }}>
-          <WellGrid letters={box.rows} numbers={box.cols} sel={sel} onSelect={setSel} onMove={moveTube} cell={(well) => {
+          <WellGrid letters={box.rows} numbers={box.cols} sel={sel} onSelect={setSel} onMove={unlocked ? moveTube : undefined} cell={(well) => {
             const s = at[well];
             return { movable: !!s, empty: !s, cls: s ? (s.barcode ? "ok" : "suspect") : "empty", title: s ? s.label || s.barcode : "empty", text: s ? (s.label || s.barcode || "").slice(0, 6) : "·" };
           }} />
         </div>
         <div className="side">
           <div className="legend"><span className="chip ok">tube scanned</span><span className="chip suspect">listed, not scanned</span><span className="chip">empty</span></div>
+          {unlocked && (
           <div className="scanin">
             <label>Put a tube in {sel || "a position"}: scan or type its barcode
               <input key={sel} disabled={!sel || !!stock?.barcode} placeholder={stock?.barcode ? `${sel} is taken` : "barcode, then Enter"}
@@ -247,14 +252,15 @@ function BoxView({ code, focus, onBack, act, onChanged }) {
             </label>
             {last && <small className="muted">{last}. The cursor moves to the next empty position, so a hand scanner can fill the box.</small>}
           </div>
-          {stock ? <StockPanel key={stock.id} stock={stock} act={act} onSaved={load} /> : <p className="muted">{sel ? `${sel} is empty.` : "Click a position."}</p>}
+          )}
+          {stock ? <StockPanel key={stock.id} stock={stock} act={act} onSaved={load} unlocked={unlocked} /> : <p className="muted">{sel ? `${sel} is empty.${unlocked ? "" : " Unlock the box to put a tube here."}` : "Click a position."}</p>}
         </div>
       </div>
     </div>
   );
 }
 
-function StockPanel({ stock, act, onSaved }) {
+function StockPanel({ stock, act, onSaved, unlocked }) {
   const [name, setName] = useState(stock.name);
   const [desc, setDesc] = useState(stock.description);
   const [attrs, setAttrs] = useState(stock.attributes);
@@ -273,7 +279,7 @@ function StockPanel({ stock, act, onSaved }) {
       <p className="muted small mono">{stock.barcode || "no barcode yet: scanning this box will attach one"}</p>
       <div className="row">
         <button className="primary" disabled={!dirty} onClick={() => act(api.editStock(stock.id, { name, description: desc, attributes: attrs })).then(onSaved)}>Save</button>
-        <button onClick={remove}>Remove</button>
+        {unlocked && <button onClick={remove}>Remove</button>}
       </div>
     </div>
   );
