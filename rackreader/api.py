@@ -118,7 +118,8 @@ def create_app(settings: Settings | None = None, scanner=None) -> FastAPI:
             try:
                 return scanner.scan(store.images, sid, dpi, area)
             except ScannerError as e:
-                if e.kind != "none" or attempt == settings.wake_attempts - 1:
+                retry = e.kind in ("none", "busy") or "could not open" in str(e)  # just-finished or sleeping scanners often refuse a first request
+                if not retry or attempt == settings.wake_attempts - 1:
                     raise
                 time.sleep(settings.wake_pause)
 

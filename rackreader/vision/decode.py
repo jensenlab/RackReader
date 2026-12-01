@@ -85,7 +85,8 @@ def rescue_well(crop: np.ndarray, pitch: float, patterns=(), timeout_ms: int = 4
             for gap in (2, 4, 3):
                 yield f"gap{gap}_clahe_x{f}", img, f, gap, timeout_ms
         up = _up(crop, 3)
-        for sigma, block, c in ((2.25, 45, -3), (3.0, 45, -3), (2.25, 61, -5)):
+        # dot-peened codes at the edge of what 300 dpi resolves read under different settings from one scan to the next, so sweep a spread
+        for sigma, block, c in ((2.25, 45, -3), (3.0, 45, -3), (2.25, 61, -5), (1.75, 35, -5), (1.75, 45, -5), (2.0, 61, -5), (2.5, 61, -5), (3.5, 35, -3)):
             th = cv2.adaptiveThreshold(cv2.GaussianBlur(up, (0, 0), sigma), 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
                                        cv2.THRESH_BINARY, block, c)
             yield f"blur{sigma}_adaptive_x3", th, 3, 0, 1500
