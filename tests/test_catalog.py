@@ -197,3 +197,15 @@ def test_label_prefers_name_then_organism_and_strain(cat):
     cat.import_table(["Box", "Box Position", "Organism", "Notes"], [["Notes box", "A1", "B. subtilis", "kanR"]])
     got = [s for s in cat.all() if s["rack_name"] == "Notes box"][0]
     assert got["description"] == "kanR" and got["label"] == "B. subtilis"
+
+
+def test_agreement_with_the_inventory(cat):
+    cat.place_rack("RACK-1", {"A1": "TUBE-A1", "B1": "TUBE-B1", "C1": "TUBE-C1"})
+    cat.place_rack("RACK-2", {"A1": "TUBE-Z"})
+    a = cat.agreement("RACK-1", {"A1": "TUBE-A1",      # where the inventory says it is
+                                 "B1": "TUBE-C1",      # another tube is on record here (and this one is at C1)
+                                 "D1": "TUBE-Z",       # known, but in another box
+                                 "E1": "TUBE-Q",       # unknown tube, nothing listed here: no entry to disagree with
+                                 "C1": "",             # the inventory has a tube here and none was found
+                                 "F1": ""})            # nothing listed, nothing found
+    assert a == {"A1": "agree", "B1": "differ", "D1": "differ", "E1": "none", "C1": "differ", "F1": "none"}

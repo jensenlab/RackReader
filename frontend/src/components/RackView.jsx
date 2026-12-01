@@ -13,6 +13,7 @@ export default function RackView({ scan, onChange, act, onOpenBox, onBack }) {
   const [diff, setDiff] = useState(null);
   const [importing, setImporting] = useState(false);
   const [boxName, setBoxName] = useState("");
+  const [rejectWhy, setRejectWhy] = useState("");
   const [pop, setPop] = useState("");           // which popover above the save bar is open
   const [invConfigured, setInvConfigured] = useState(false);
   useEffect(() => { api.integration().then((c) => setInvConfigured(c.configured)).catch(() => {}); }, []);
@@ -25,15 +26,20 @@ export default function RackView({ scan, onChange, act, onOpenBox, onBack }) {
   }, [scan.id, link, wantCheck, scan.rack?.wells]);
 
   const locked = scan.state === "confirmed";
+  const rejected = scan.state === "rejected";
+  const frozen = locked || rejected;      // nothing on the rack can be edited
   const diffBox = link || scan.rack?.box_code || "";
   useEffect(() => {
-    if (locked || !scan.rack || !diffBox) { setDiff(null); return; }
+    if (frozen || !scan.rack || !diffBox) { setDiff(null); return; }
     api.catalogDiff(scan.id, diffBox).then(setDiff).catch(() => setDiff(null));
-  }, [scan.id, diffBox, locked, scan.rack?.wells]);
+  }, [scan.id, diffBox, frozen, scan.rack?.wells]);
 
   useEffect(() => { setBoxName(scan.box?.name || ""); }, [scan.id, scan.box?.name]);
 
-  if (scan.state === "failed") return <div className="notice err">Scan failed: {scan.error}</div>;
+  if (scan.state === "failed") return (
+    <div className="notice err">Scan failed: {scan.error}{" "}
+      <button onClick={() => act(api.reject(scan.id, "scan failed: " + (scan.error || ""))).then((r) => r && onChange(r))}>Reject it</button></div>
+  );
   if (!scan.rack) return <p className="muted">{scan.state === "scanning" ? "Scanning… the flatbed takes about a minute." : "Reading barcodes…"}</p>;
 
   const { rack, blockers, comparison } = scan;
@@ -60,21 +66,22 @@ export default function RackView({ scan, onChange, act, onOpenBox, onBack }) {
       <div className="bar rackhead">
         <button className="back" title="Back to the list of saved racks" onClick={onBack}>‹ Saved racks</button>
         <label>Rack barcode
-          <input key={rack.box_code} defaultValue={rack.box_code} disabled={locked}
+          <input key={rack.box_code} defaultValue={rack.box_code} disabled={frozen}
                  onBlur={(e) => e.target.value !== rack.box_code && run(api.editRack(scan.id, { box_code: e.target.value }))} />
         </label>
         <label>Box name
-          <input list="pending-boxes" value={boxName} disabled={locked} placeholder="e.g. Box 05" onChange={(e) => nameBox(e.target.value)}
+          <input list="pending-boxes" value={boxName} disabled={frozen} placeholder="e.g. Box 05" onChange={(e) => nameBox(e.target.value)}
                  onBlur={() => boxName !== (scan.box?.name || "") && run(api.editRack(scan.id, { box_name: boxName }))} />
           <datalist id="pending-boxes">{pending.map((b) => <option key={b.barcode} value={b.name} />)}</datalist>
         </label>
-        {!locked && !boxKnown && !link && <button onClick={() => setImporting(true)} title="Upload a spreadsheet of what is in this box">Import organisms…</button>}
-        {!locked && link && <span className="ok-text small hint">Linked to the listed box “{boxName}”.</span>}
+        {!frozen && !boxKnown && !link && <button onClick={() => setImporting(true)} title="Upload a spreadsheet of what is in this box">Import organisms…</button>}
+        {!frozen && link && <span className="ok-text small hint">Linked to the listed box “{boxName}”.</span>}
         <span className="grow" />
         <StateChip state={scan.state} />
-        {locked ? (
-          <button onClick={() => run(api.reopen(scan.id))}>Reopen to edit</button>
-        ) : (
+        {locked && <button onClick={() => run(api.reopen(scan.id))}>Reopen to edit</button>}
+        {rejected && <button onClick={() => run(api.reopen(scan.id))} title="Take the rejection back and review this scan again">Restore for review</button>}
+        {!frozen && <button className="danger" title="Throw this whole scan out; it stays in the saved-rack log" onClick={() => toggle("reject")}>Reject scan</button>}
+        {!frozen && (
           <button className="primary" disabled={blockers.length > 0} title={blockers.length ? "Fix the items listed first" : "Save this rack to the inventory"}
                   onClick={() => run(api.confirm(scan.id, "", link || null))}>Confirm rack</button>
         )}
@@ -83,20 +90,32 @@ export default function RackView({ scan, onChange, act, onOpenBox, onBack }) {
       {/* 2. What was found, and anything that needs a look */}
       <div className="statusrow">
         {Object.entries(rack.counts).filter(([, v]) => v).map(([k, v]) => <span key={k} className={`chip ${k}`}>{v} {COUNT[k] || k}</span>)}
-        {rack.orientation === "unknown" && !locked && (
+        {rack.orientation === "unknown" && !frozen && (
           <span className="bad-text">No box code found, so A1 is assumed top-left. <button onClick={() => run(api.editRack(scan.id, { orientation: "rotated_180" }))}>Flip 180°</button></span>
         )}
         {locked && <span className="ok-text">Confirmed{scan.confirmed_by && ` by ${scan.confirmed_by}`}.</span>}
+        {rejected && <span className="bad-text">Rejected{scan.rejected_by && ` by ${scan.rejected_by}`}{scan.rejected && ` on ${new Date(scan.rejected).toLocaleString()}`}{scan.reject_reason && `: ${scan.reject_reason}`}. Nothing from this scan was saved to the inventory.</span>}
         {locked && <button onClick={() => onOpenBox(rack.box_code)}>Open this box in the inventory</button>}
         {locked && invConfigured && <button onClick={() => toggle("chess")}>CHESSInventory…</button>}
-        {!locked && boxKnown && <span className="muted">Known box: {scan.box.name || rack.box_code}, {scan.box.listed} positions listed.</span>}
-        {!locked && issues.length > 0 && <button className="status bad" onClick={() => toggle("issues")}>{issues.length} thing{issues.length === 1 ? "" : "s"} to look at</button>}
-        {!locked && check && issues.length === 0 && <span className="ok-text">The tubes match the box list.</span>}
+        {!frozen && boxKnown && <span className="muted">Known box: {scan.box.name || rack.box_code}, {scan.box.listed} positions listed.</span>}
+        {!frozen && issues.length > 0 && <button className="status bad" onClick={() => toggle("issues")}>{issues.length} thing{issues.length === 1 ? "" : "s"} to look at</button>}
+        {!frozen && check && issues.length === 0 && <span className="ok-text">The tubes match the box list.</span>}
         {changes > 0 && <button className="status" onClick={() => toggle("changes")}>Confirming makes {changes} change{changes === 1 ? "" : "s"} to the inventory</button>}
         <span className="grow" />
         <a className="btn" href={url.csv(scan.id)}>Download CSV</a>
         <a className="btn" href={url.json(scan.id)}>JSON</a>
         {pop === "issues" && <div className="pop"><b>To look at before confirming</b><ul className="blockers">{issues.map((b) => <li key={b}>{b}</li>)}</ul></div>}
+        {pop === "reject" && (
+          <div className="pop">
+            <b>Reject this whole scan</b>
+            <p className="muted">It stays in the saved-rack log with your reason, and nothing from it reaches the inventory. You can restore it later.</p>
+            <div className="row">
+              <input autoFocus value={rejectWhy} placeholder="Why? (e.g. glare, rack was loaded wrong)" onChange={(e) => setRejectWhy(e.target.value)}
+                     onKeyDown={(e) => e.key === "Enter" && run(api.reject(scan.id, rejectWhy)).then(() => { setPop(""); setRejectWhy(""); })} />
+              <button className="danger" onClick={() => run(api.reject(scan.id, rejectWhy)).then(() => { setPop(""); setRejectWhy(""); })}>Reject scan</button>
+            </div>
+          </div>
+        )}
         {pop === "changes" && diff && <div className="pop"><InventoryDiff diff={diff} /></div>}
         {pop === "chess" && (
           <div className="pop">
@@ -118,14 +137,26 @@ export default function RackView({ scan, onChange, act, onOpenBox, onBack }) {
       <div className="rackcols">
         <RackPicture scan={scan} sel={sel} onSelect={setSel} info={(name) => {
           const w = byWell[name];
-          const v = verdict[name]?.result;
-          const cls = [w.status, check && (check.missing.includes(name) ? "v-missing" : check.unlisted.includes(name) ? "v-unexpected" : ""),
-                       v ? "v-" + v : "", w.flags.includes("duplicate") ? "dup" : ""].join(" ");
+          const why = [];
+          if (w.status === "unreadable") why.push("could not be read");
+          if (w.status === "suspect") why.push("the read does not look like a valid tube code");
+          if (w.flags.includes("duplicate")) why.push("the same code was read in another well");
+          const bad = why.length > 0;
+          if (!bad) {
+            const d = diff?.wells?.[name];
+            const r = verdict[name]?.result;
+            if (d === "differ") why.push(w.code ? "the inventory has something else at this position, or this tube is recorded elsewhere" : "the inventory has a tube at this position but none was found");
+            if (check?.missing.includes(name)) why.push("the box list has a tube here but none was found");
+            if (check?.unlisted.includes(name)) why.push("a tube was found where the box list has none");
+            if (r && r !== "match") why.push("differs from the expected layout (" + r.replaceAll("_", " ") + ")");
+          }
+          const cls = bad ? "bad" : why.length ? "warn" : w.status === "empty" ? "empty" : "ok";
           const who = scan.names?.[w.code] || check?.names?.[name] || w.code;
-          return { cls, title: `${name}: ${who || w.status}${w.flags.length ? " (" + w.flags.join(", ").replaceAll("_", " ") + ")" : ""}` };
+          return { cls, title: `${name}: ${who || w.status}${why.length ? " (" + why.join("; ") + ")" : ""}` };
         }} />
         <div className="side card">
-          {well && <WellPanel scan={scan} name={scan.names?.[well.code] || check?.names?.[well.well]} well={well} verdict={verdict[well.well]} locked={locked}
+          <Legend />
+          {well && <WellPanel scan={scan} name={scan.names?.[well.code] || check?.names?.[well.well]} well={well} verdict={verdict[well.well]} locked={frozen}
                               onEdit={(body) => run(api.editWell(scan.id, well.well, body))} />}
         </div>
       </div>
@@ -169,6 +200,18 @@ function InventoryDiff({ diff }) {
           <ul>{diff[k].map((r, i) => <li key={i}>{fmt(r)}</li>)}</ul>
         </details>
       ))}
+    </div>
+  );
+}
+
+// What the coloured rings on the picture mean.
+function Legend() {
+  return (
+    <div className="ringkey">
+      <span><i className="dot ok" /> Read correctly, and agrees with the inventory (or the inventory has no entry for it)</span>
+      <span><i className="dot warn" /> Read correctly, but disagrees with the inventory</span>
+      <span><i className="dot bad" /> Not read correctly: unreadable, an invalid code, or a duplicate</span>
+      <span><i className="dot empty" /> Empty position</span>
     </div>
   );
 }

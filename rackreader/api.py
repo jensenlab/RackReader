@@ -37,6 +37,11 @@ class RackEdit(BaseModel):
     box_name: str | None = None
 
 
+class Reject(BaseModel):
+    reason: str = ""
+    user: str = ""
+
+
 class Confirm(BaseModel):
     user: str = ""
     link_box: str | None = None  # a box listed in a spreadsheet (its ~key) that this rack is
@@ -80,7 +85,7 @@ def create_app(settings: Settings | None = None, scanner=None) -> FastAPI:
         return review.effective(rec["result"], rec["edits"])
 
     def view(rec):
-        out = {k: rec[k] for k in ("id", "created", "state", "dpi", "source", "error", "confirmed", "confirmed_by", "pushed")}
+        out = {k: rec[k] for k in ("id", "created", "state", "dpi", "source", "error", "confirmed", "confirmed_by", "pushed", "rejected", "rejected_by", "reject_reason")}
         if rec["result"]:
             rack = review.effective(rec["result"], rec["edits"])
             out.update(rack=rack, blockers=review.blockers(rack), warnings=rec["result"]["warnings"],
@@ -221,8 +226,8 @@ def create_app(settings: Settings | None = None, scanner=None) -> FastAPI:
     @app.patch("/api/scans/{sid}/wells/{well}")
     def edit_well(sid: str, well: str, body: WellEdit):
         rec = record(sid)
-        if rec["state"] == "confirmed":
-            raise HTTPException(409, "this rack is already confirmed")
+        if rec["state"] in ("confirmed", "rejected"):
+            raise HTTPException(409, f"this rack is already {rec['state']}")
         rack = rack_of(rec)
         w = next((w for w in rack["wells"] if w["well"] == well.upper()), None)
         if w is None:
@@ -244,8 +249,8 @@ def create_app(settings: Settings | None = None, scanner=None) -> FastAPI:
     @app.patch("/api/scans/{sid}")
     def edit_rack(sid: str, body: RackEdit):
         rec = record(sid)
-        if rec["state"] == "confirmed":
-            raise HTTPException(409, "this rack is already confirmed")
+        if rec["state"] in ("confirmed", "rejected"):
+            raise HTTPException(409, f"this rack is already {rec['state']}")
         rack_of(rec)
         edits = rec["edits"]
         if body.orientation is not None:
@@ -272,6 +277,8 @@ def create_app(settings: Settings | None = None, scanner=None) -> FastAPI:
     @app.post("/api/scans/{sid}/confirm")
     def confirm(sid: str, body: Confirm):
         rec = record(sid)
+        if rec["state"] == "rejected":
+            raise HTTPException(409, "this scan was rejected; restore it before confirming")
         rack = rack_of(rec)
         problems = review.blockers(rack)
         if problems:
@@ -301,14 +308,26 @@ def create_app(settings: Settings | None = None, scanner=None) -> FastAPI:
     def catalog_diff(sid: str, box: str = ""):
         """How the inventory would change if this scan were confirmed (tubes moved, new, or gone from the box)."""
         rack = rack_of(record(sid))
-        return catalog.diff_rack(box or rack["box_code"], {w["well"]: w["code"] for w in rack["wells"]})
+        code = box or rack["box_code"]
+        wells = {w["well"]: w["code"] for w in rack["wells"]}
+        return {**catalog.diff_rack(code, wells), "wells": catalog.agreement(code, wells)}
 
     @app.post("/api/scans/{sid}/reopen")
     def reopen(sid: str):
         rec = record(sid)
-        if rec["state"] != "confirmed":
-            raise HTTPException(409, "only a confirmed rack can be reopened")
-        store.update(sid, state="review", confirmed=None, confirmed_by=None)
+        if rec["state"] not in ("confirmed", "rejected"):
+            raise HTTPException(409, "only a confirmed or rejected rack can be reopened")
+        store.update(sid, state="review", confirmed=None, confirmed_by=None, rejected=None, rejected_by=None, reject_reason=None)
+        return view(record(sid))
+
+    @app.post("/api/scans/{sid}/reject")
+    def reject(sid: str, body: Reject):
+        """Throw a whole scan out (bad placement, glare, wrong rack). It stays in the saved-rack log with the reason; nothing reaches the inventory."""
+        rec = record(sid)
+        if rec["state"] not in ("review", "failed"):
+            raise HTTPException(409, "only a scan waiting for review (or one that failed) can be rejected" if rec["state"] != "confirmed"
+                                else "this rack is confirmed; reopen it first")
+        store.update(sid, state="rejected", rejected=now(), rejected_by=body.user.strip(), reject_reason=body.reason.strip())
         return view(record(sid))
 
     # ---- export and Inventory

@@ -173,3 +173,22 @@ def test_scan_retries_when_a_sleeping_scanner_is_not_found(tmp_path):
             break
         time.sleep(0.2)
     assert st == "review" and Sleepy.asked == 3
+
+
+def test_reject_a_scan_and_keep_it_in_the_log(tmp_path):
+    c = TestClient(create_app(Settings(data_dir=tmp_path, scanner="mock", mock_images="testImages", frontend_dir=tmp_path / "none")))
+    sid = c.post("/api/scans").json()["id"]
+    assert c.get(f"/api/scans/{sid}").json()["state"] == "review"
+    r = c.post(f"/api/scans/{sid}/reject", json={"reason": "glare over row C", "user": "ben"})
+    assert r.status_code == 200 and r.json()["state"] == "rejected" and r.json()["reject_reason"] == "glare over row C"
+    assert c.post(f"/api/scans/{sid}/confirm", json={}).status_code == 409           # a rejected scan cannot be confirmed
+    assert c.patch(f"/api/scans/{sid}/wells/A1", json={"empty": True}).status_code == 409
+    row = next(i for i in c.get("/api/scans").json()["items"] if i["id"] == sid)
+    assert row["state"] == "rejected" and row["reject_reason"] == "glare over row C" and row["rejected_by"] == "ben" and row["rejected"]
+    assert c.get("/api/scans?q=glare").json()["total"] == 1                            # the reason is searchable
+    assert c.post(f"/api/scans/{sid}/reject", json={}).status_code == 409              # already rejected
+    back = c.post(f"/api/scans/{sid}/reopen").json()
+    assert back["state"] == "review" and not back["reject_reason"]
+    c.post(f"/api/scans/{sid}/confirm", json={})
+    assert c.post(f"/api/scans/{sid}/reject", json={}).status_code == 409              # confirmed: reopen first
+    assert "wells" in c.get(f"/api/scans/{sid}/catalog-diff").json()

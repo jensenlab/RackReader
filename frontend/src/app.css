@@ -134,11 +134,10 @@ button, .btn, input, select, textarea { font-size:13px; line-height:20px; } .chi
 .rackcols { grid-template-columns:auto minmax(320px,1fr); }
 .picwrap { height:100%; min-height:0; aspect-ratio:var(--ar, 1.5); max-width:calc(100vw - 420px); padding:0; overflow:hidden; background:#111; outline:none; }
 .picwrap svg { width:100%; height:100%; display:block; }
-.ring { fill:transparent; stroke-width:3; cursor:pointer; pointer-events:all; stroke:#4caf78; opacity:.85; }
+.ring { fill:transparent; stroke-width:5; cursor:pointer; pointer-events:all; opacity:.9; }
 .ring:hover { fill:rgba(255,255,255,.15); }
-.ring.empty { stroke:#8a93a5; stroke-dasharray:6 6; opacity:.5; } .ring.manual { stroke:#6a9bff; stroke-width:4; }
-.ring.suspect { stroke:#f2b600; stroke-width:6; opacity:1; } .ring.unreadable { stroke:#ff5a5a; stroke-width:6; opacity:1; }
-.ring.dup, .ring.v-missing, .ring.v-unexpected, .ring.v-wrong_tube { stroke:#ff5a5a; stroke-width:6; stroke-dasharray:10 6; opacity:1; }
+.ring.ok { stroke:#4caf78; } .ring.warn { stroke:#f2b600; stroke-width:6; opacity:1; } .ring.bad { stroke:#ff5a5a; stroke-width:6; opacity:1; }
+.ring.empty { stroke:#8a93a5; stroke-dasharray:6 6; opacity:.5; stroke-width:3; }
 .ring.pick { stroke:#fff; stroke-width:7; stroke-dasharray:none; opacity:1; fill:rgba(123,162,255,.25); }
 .side .well img { max-width:min(100%, 320px); }
 
@@ -178,3 +177,9 @@ button, .btn, input, select, textarea { font-size:13px; line-height:20px; } .chi
 .sheet tr.picked td { background:rgba(80,130,255,.2); } .sheet td.picked { outline:none; background:none; }
 .rackcols > .picwrap { align-self:start; } .picwrap svg { align-self:start; }
 .rackcols > .picwrap { height:auto; width:calc((100dvh - 212px) * var(--ar, 1.5)); max-width:calc(100vw - 420px); }
+
+.ringkey { display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--muted, #9aa3b5); margin-bottom:10px; }
+.ringkey .dot { display:inline-block; width:11px; height:11px; border-radius:50%; border:3px solid; margin-right:6px; vertical-align:-2px; box-sizing:border-box; }
+.ringkey .dot.ok { border-color:#4caf78; } .ringkey .dot.warn { border-color:#f2b600; } .ringkey .dot.bad { border-color:#ff5a5a; }
+.ringkey .dot.empty { border:2px dashed #8a93a5; }
+button.danger { border-color:#ff5a5a; color:#ff8a8a; }

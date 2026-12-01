@@ -40,6 +40,7 @@ export const api = {
   confirm: (id, user, link_box) => call(`/scans/${id}/confirm`, json("POST", { user, link_box })),
   boxCheck: (id, box) => call(`/scans/${id}/box-check?box=${encodeURIComponent(box)}`),
   catalogDiff: (id, box) => call(`/scans/${id}/catalog-diff?box=${encodeURIComponent(box || "")}`),
+  reject: (id, reason) => call(`/scans/${id}/reject`, json("POST", { reason })),
   reopen: (id) => call(`/scans/${id}/reopen`, { method: "POST" }),
   invPreview: (id) => call(`/scans/${id}/inventory`),
   invApply: (id) => call(`/scans/${id}/inventory`, { method: "POST" }),

@@ -396,6 +396,29 @@ class Catalog:
         out["changes"] = sum(len(out[k]) for k in ("moved_within", "moved_in", "returned", "attached", "new", "removed"))
         return out
 
+    def agreement(self, rack: str, wells: dict) -> dict:
+        """{well: "agree" | "differ" | "none"}: does what was read in each position match the inventory? "none" means the
+        inventory has no entry for that position (nothing listed there, and the tube is not known elsewhere)."""
+        with self._conn() as c:
+            by_code = {s["barcode"]: s for s in map(self._stock, c.execute(self._SELECT + " WHERE s.barcode IS NOT NULL"))}
+            listed = {s["well"]: s for s in map(self._stock, c.execute(self._SELECT + " WHERE s.rack=?", (rack,)))}
+        out = {}
+        for well, code in wells.items():
+            entry = listed.get(well)
+            if not code:
+                out[well] = "differ" if entry else "none"      # the inventory expects a tube here and none was found
+                continue
+            t = by_code.get(code)
+            if t and t["rack"]:
+                out[well] = "agree" if (t["rack"] == rack and t["well"] == well) else "differ"
+            elif entry and entry["barcode"] and entry["barcode"] != code:
+                out[well] = "differ"                            # a different tube is on record for this position
+            elif entry:
+                out[well] = "agree"                             # a listed position with no tube yet: this one fills it
+            else:
+                out[well] = "none"
+        return out
+
     def place_rack(self, rack: str, wells: dict, scan_id="", when=None) -> dict:
         """Record a confirmed scan of ``rack`` (``wells`` = {well: tube code}). A tube is in one place at a time. Tubes the box no longer
         shows are taken out of it (their records stay); a planned slot takes the barcode of the tube found in it."""

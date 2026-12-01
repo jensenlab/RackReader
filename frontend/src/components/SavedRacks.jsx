@@ -7,6 +7,7 @@ export const STATES = {
   processing: ["Reading", "Barcodes are being read", "scanning"],
   review: ["Needs review", "Read, waiting for someone to check it and confirm", "suspect"],
   confirmed: ["Confirmed", "Checked and saved to the inventory", "ok"],
+  rejected: ["Rejected", "Thrown out by the operator; kept in this log, nothing from it was saved to the inventory", "unreadable"],
   failed: ["Failed", "The scan or the read failed; open it to see why", "unreadable"],
 };
 const PAGE = 15;
@@ -42,7 +43,7 @@ export default function SavedRacks({ reloadKey, act, currentId, onOpen }) {
   return (
     <div>
       <div className="bar">
-        <label className="grow">Search<input value={q} placeholder="rack barcode, state, date, who confirmed" onChange={(e) => { setQ(e.target.value); setPage(0); }} /></label>
+        <label className="grow">Search<input value={q} placeholder="rack barcode, state, date, who confirmed, rejection reason" onChange={(e) => { setQ(e.target.value); setPage(0); }} /></label>
         <label>State
           <select value={state} onChange={(e) => { setState(e.target.value); setPage(0); }}>
             <option value="">All</option>
@@ -51,7 +52,7 @@ export default function SavedRacks({ reloadKey, act, currentId, onOpen }) {
         </label>
       </div>
       <table className="list">
-        <thead><tr>{head("box_code", "Rack barcode")}{head("state", "State")}{head("created", "Scanned")}{head("confirmed_by", "Confirmed by")}</tr></thead>
+        <thead><tr>{head("box_code", "Rack barcode")}{head("state", "State")}{head("created", "Scanned")}{head("confirmed_by", "Confirmed by")}{head("reject_reason", "Rejected: why")}</tr></thead>
         <tbody>
           {data.items.map((s) => (
             <tr key={s.id} className={s.id === currentId ? "cur" : ""} onClick={() => onOpen(s.id)}>
@@ -59,6 +60,7 @@ export default function SavedRacks({ reloadKey, act, currentId, onOpen }) {
               <td><StateChip state={s.state} /></td>
               <td>{new Date(s.created).toLocaleString()}</td>
               <td>{s.confirmed_by || ""}</td>
+              <td title={s.rejected ? `${new Date(s.rejected).toLocaleString()}${s.rejected_by ? " by " + s.rejected_by : ""}` : ""}>{s.reject_reason || (s.state === "rejected" ? "(no reason given)" : "")}</td>
             </tr>
           ))}
         </tbody>
