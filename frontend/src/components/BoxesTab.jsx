@@ -24,7 +24,7 @@ export default function BoxesTab({ open, setOpen, act }) {
         ))}
         {dir?.racks.map((r) => (
           <li key={r.barcode} onClick={() => setOpen({ code: r.barcode })}>
-            <span className="ico">🧊</span><b>{r.name || r.barcode}</b><small>{r.stocks} tubes · {r.scanned} scanned</small>
+            <span className="ico">🧊</span><b>{r.name || r.barcode}</b><small>{r.stocks} positions{r.barcode.startsWith("~") ? " · not scanned yet" : ` · ${r.scanned} tubes scanned`}</small>
           </li>
         ))}
       </ul>
@@ -50,7 +50,7 @@ function BoxView({ code, focus, onBack, act, onChanged }) {
       <div className="bar">
         <label>Box name<input value={name} onChange={(e) => setName(e.target.value)} onBlur={() => name !== box.name && save({ name })} /></label>
         <label>Where it is kept (folders, like /Freezer 2/Shelf 3)<input value={place} onChange={(e) => setPlace(e.target.value)} onBlur={() => place !== box.place && save({ place })} /></label>
-        <small className="muted mono">{box.barcode}</small>
+        <small className="muted mono">{box.linked ? box.barcode : "Listed in a spreadsheet: no rack has been scanned for it yet"}</small>
       </div>
       <div className="cols">
         <table className="grid">

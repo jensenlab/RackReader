@@ -36,7 +36,9 @@ export const api = {
   editWell: (id, well, body) => call(`/scans/${id}/wells/${well}`, json("PATCH", body)),
   editRack: (id, body) => call(`/scans/${id}`, json("PATCH", body)),
   setExpected: (id, text) => call(`/scans/${id}/expected`, json("PUT", { text })),
-  confirm: (id, user) => call(`/scans/${id}/confirm`, json("POST", { user })),
+  confirm: (id, user, link_box) => call(`/scans/${id}/confirm`, json("POST", { user, link_box })),
+  boxCheck: (id, box) => call(`/scans/${id}/box-check?box=${encodeURIComponent(box)}`),
+  catalogDiff: (id, box) => call(`/scans/${id}/catalog-diff?box=${encodeURIComponent(box || "")}`),
   reopen: (id) => call(`/scans/${id}/reopen`, { method: "POST" }),
   invPreview: (id) => call(`/scans/${id}/inventory`),
   invApply: (id) => call(`/scans/${id}/inventory`, { method: "POST" }),
@@ -49,11 +51,13 @@ export const api = {
   box: (code) => call(`/catalog/racks/${encodeURIComponent(code)}`),
   editBox: (code, body) => call(`/catalog/racks/${encodeURIComponent(code)}`, json("PUT", body)),
   editStock: (id, body) => call(`/catalog/stocks/${id}`, json("PUT", body)),
+  stocks: () => call("/catalog/stocks"),
+  addStock: (body) => call("/catalog/stocks", json("POST", body)),
   deleteStock: (id) => call(`/catalog/stocks/${id}`, { method: "DELETE" }),
-  importFile: (file, dry) => {
+  importFile: (file, dry, sheet = "", box = "") => {
     const f = new FormData();
     f.append("file", file);
-    return call(`/catalog/import?dry_run=${dry}`, { method: "POST", body: f });
+    return call(`/catalog/import?dry_run=${dry}&sheet=${encodeURIComponent(sheet)}&box=${encodeURIComponent(box)}`, { method: "POST", body: f });
   },
 };
 export const url = {

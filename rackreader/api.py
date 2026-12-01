@@ -37,6 +37,7 @@ class RackEdit(BaseModel):
 
 class Confirm(BaseModel):
     user: str = ""
+    link_box: str | None = None  # a box listed in a spreadsheet (its ~key) that this rack is
 
 
 class Expected(BaseModel):
@@ -81,6 +82,10 @@ def create_app(settings: Settings | None = None, scanner=None) -> FastAPI:
             rack = review.effective(rec["result"], rec["edits"])
             out.update(rack=rack, blockers=review.blockers(rack), warnings=rec["result"]["warnings"],
                        lattice=rec["result"]["lattice"], names=catalog.names(w["code"] for w in rack["wells"] if w["code"]))
+            known = catalog.rack(rack["box_code"]) if rack["box_code"] else None
+            out["box"] = {"known": known is not None, "name": known["name"] if known else "", "listed": len(known["stocks"]) if known else 0}
+            if known is None and rec["state"] != "confirmed":
+                out["pending_boxes"] = catalog.pending()
             if rec["expected"]:
                 out["expected"] = rec["expected"]
                 out["comparison"] = review.compare(rack, rec["expected"])
@@ -242,9 +247,30 @@ def create_app(settings: Settings | None = None, scanner=None) -> FastAPI:
         problems = review.blockers(rack)
         if problems:
             raise HTTPException(409, {"message": "not ready to confirm", "blockers": problems})
+        if body.link_box:
+            try:
+                catalog.link_rack(body.link_box, rack["box_code"])
+            except ValueError as e:
+                raise HTTPException(409, str(e))
         store.update(sid, state="confirmed", confirmed=now(), confirmed_by=body.user.strip())
         placed = catalog.place_rack(rack["box_code"], {w["well"]: w["code"] for w in rack["wells"]}, sid)
         return {**view(record(sid)), "catalog": placed}
+
+    @app.get("/api/scans/{sid}/box-check")
+    def box_check(sid: str, box: str = ""):
+        """Compare the scanned rack with a box from a spreadsheet: which positions the list says are filled and which tubes were found."""
+        rack = rack_of(record(sid))
+        listed = catalog.occupancy(box or rack["box_code"])
+        found = {w["well"] for w in rack["wells"] if w["code"]}
+        return {"names": listed, "listed": len(listed), "found": len(found),
+                "missing": sorted(set(listed) - found, key=lambda w: (w[0], int(w[1:]))),
+                "unlisted": sorted(found - set(listed), key=lambda w: (w[0], int(w[1:])))}
+
+    @app.get("/api/scans/{sid}/catalog-diff")
+    def catalog_diff(sid: str, box: str = ""):
+        """How the inventory would change if this scan were confirmed (tubes moved, new, or gone from the box)."""
+        rack = rack_of(record(sid))
+        return catalog.diff_rack(box or rack["box_code"], {w["well"]: w["code"] for w in rack["wells"]})
 
     @app.post("/api/scans/{sid}/reopen")
     def reopen(sid: str):
@@ -274,17 +300,29 @@ def create_app(settings: Settings | None = None, scanner=None) -> FastAPI:
         description: str | None = None
         attributes: dict | None = None
         barcode: str | None = None
+        box: str | None = None   # a box name or barcode; "" takes the stock out of its box
+        well: str | None = None
+
+    def resolve_box(text):
+        if text is None:
+            return None
+        if not text.strip():
+            return ""
+        key = catalog.resolve_rack(text)
+        if key is None:
+            raise HTTPException(400, f"no box named or numbered {text!r}")
+        return key
 
     class RackInfo(BaseModel):
         name: str | None = None
         place: str | None = None
 
     @app.post("/api/catalog/import")
-    async def catalog_import(file: UploadFile, dry_run: bool = False, sheet: str | None = None):
+    async def catalog_import(file: UploadFile, dry_run: bool = False, sheet: str | None = None, box: str = ""):
         data = await file.read(MAX_UPLOAD + 1)
         try:
-            header, rows, used, sheets = read_table(data, file.filename or "", sheet)
-            result = catalog.import_table(header, rows, dry_run)
+            header, rows, used, sheets = read_table(data, file.filename or "", sheet, box)
+            result = catalog.import_table(header, rows, dry_run, default_box=box.strip())
         except ValueError as e:
             raise HTTPException(400, str(e))
         return {**result, "sheet": used, "sheets": sheets}
@@ -307,9 +345,21 @@ def create_app(settings: Settings | None = None, scanner=None) -> FastAPI:
     @app.put("/api/catalog/stocks/{sid}")
     def catalog_edit(sid: int, body: StockEdit):
         try:
-            return catalog.update(sid, body.name, body.description, body.attributes, body.barcode)
+            return catalog.update(sid, body.name, body.description, body.attributes, body.barcode, resolve_box(body.box), body.well)
         except KeyError:
             raise HTTPException(404, "no such stock")
+        except ValueError as e:
+            raise HTTPException(409, str(e))
+
+    @app.get("/api/catalog/stocks")
+    def catalog_stocks(limit: int = 5000):
+        rows = catalog.all(min(limit, 20000))
+        return {"stocks": rows, "columns": sorted({k for r in rows for k in r["attributes"]})}
+
+    @app.post("/api/catalog/stocks", status_code=201)
+    def catalog_create(body: StockEdit):
+        try:
+            return catalog.create(body.name or "", body.description or "", body.attributes, body.barcode, resolve_box(body.box) or None, body.well)
         except ValueError as e:
             raise HTTPException(409, str(e))
 

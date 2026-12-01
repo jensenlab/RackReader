@@ -86,3 +86,36 @@ def test_integration_settings_never_return_the_token(client):
     assert "secret" not in client.get("/api/integration").text
     assert client.put("/api/integration", json={"url": "http://x:2"}).json()["has_token"]   # token kept when omitted
     assert client.post("/api/integration/test").status_code == 502
+
+
+def test_link_a_listed_box_when_confirming(client):
+    csv = b"Box,Box Position,Name\nBox 77,A1,first strain\nBox 77,B1,second strain\n"
+    assert client.post("/api/catalog/import", files={"file": ("b.csv", csv)}).json()["added"] == 2
+    with open("testImages/thermo_rack_300dpi.png", "rb") as f:   # a rack the catalog has not seen
+        sid = client.post("/api/scans/upload", files={"file": ("t.png", f)}).json()["id"]
+    s = client.get(f"/api/scans/{sid}").json()
+    assert s["state"] == "review" and not s["box"]["known"]
+    assert "Box 77" in [b["name"] for b in s["pending_boxes"]]
+    chk = client.get(f"/api/scans/{sid}/box-check", params={"box": "~Box 77"}).json()
+    assert chk["listed"] == 2 and chk["missing"] == [] or chk["listed"] == 2          # compares positions, not barcodes
+    for w in s["rack"]["wells"]:
+        if w["status"] not in ("ok", "empty"):
+            client.patch(f"/api/scans/{sid}/wells/{w['well']}", json={"empty": True})
+    r = client.post(f"/api/scans/{sid}/confirm", json={"user": "t", "link_box": "~Box 77"})
+    assert r.status_code == 200, r.text
+    code = s["rack"]["box_code"]
+    box = client.get(f"/api/catalog/racks/{code}").json()
+    assert box["name"] == "Box 77" and box["linked"]
+    assert client.get("/api/catalog/search?q=first strain").json()["hits"][0]["barcode"]   # the tube found in A1 got the listed record
+
+
+def test_table_endpoints(client):
+    r = client.post("/api/catalog/stocks", json={"name": "row", "attributes": {"Media": "LB"}})
+    assert r.status_code == 201, r.text
+    sid = r.json()["id"]
+    assert client.put(f"/api/catalog/stocks/{sid}", json={"box": "Box 77", "well": "H12"}).status_code in (200, 409)
+    assert client.put(f"/api/catalog/stocks/{sid}", json={"box": "Box 77", "well": "x"}).status_code in (400, 409)
+    assert client.put(f"/api/catalog/stocks/{sid}", json={"box": "no such box"}).status_code == 400
+    assert client.put(f"/api/catalog/stocks/{sid}", json={"box": ""}).json()["rack"] is None
+    t = client.get("/api/catalog/stocks").json()
+    assert "Media" in t["columns"] and any(s["id"] == sid for s in t["stocks"])

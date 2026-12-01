@@ -32,12 +32,19 @@ scan only the holder), `RACKREADER_HOST`/`RACKREADER_PORT`, `RACKREADER_ORIGINS`
 
 ## The inventory (standalone)
 
-No other system is needed. The **Find** tab searches every stock by barcode (scan a tube into the box), name, strain, media or any
-other column; the **Boxes** tab browses boxes by where they are kept (`/-80 Freezer/Shelf 2`, like folders) and shows each box as a
-grid you can edit. Import a stock list under **Settings** (.xlsx or .csv, e.g. the Cryo stock list): columns named like
-`Scan Barcode`, `Box Barcode`, `Box ID`, `Box Position`, `Culture ID` are recognised and everything else is kept as searchable
-fields. Rows without a barcode are saved as slots; confirming a scan of that box attaches each tube's barcode to the slot it sits in.
-Confirming a scan also records which box and well every tube is in (a tube is in one place at a time). Export it all as CSV.
+No other system is needed. It is built around **box spreadsheets**: one sheet per real 96-position box listing what is in each
+position. Import them under **Settings** (.xlsx or .csv): a list with `Box` and `Box Position` columns (plus optionally `Scan Barcode`,
+`Name`/`Culture ID`, `Description`), or a plate-map grid (columns 1-12, rows A-H). Every other column is kept as a searchable field.
+Boxes listed this way wait as *pending* until a scan of the physical box is confirmed and linked ("Which box is this?"), which
+attaches each tube's barcode to the position it sits in. Stock lists of containers that cannot be scanned are not what this is for.
+
+- **Find** searches every stock by tube barcode (scan a tube into the box), name or any column.
+- **Boxes** browses boxes by where they are kept (`/-80 Freezer/Shelf 2`, like folders) and shows each box as an editable grid.
+- **Table** is a spreadsheet of all stocks: click a cell to edit it (name, box, position, any column), click a header to sort, type under
+  a header to filter, add or delete rows.
+- **Tubes move.** Before you confirm a scan, the Scan tab shows what will change in the inventory: tubes moved inside the box, moved in
+  from another box, new tubes, tubes no longer in the box. Confirming records every tube at the position the scan found it (a tube is in
+  one place at a time; a tube that left the box keeps its record but has no box). Export it all as CSV.
 
 ## CHESSInventory (optional add-on)
 

@@ -26,7 +26,7 @@ def test_import_maps_columns_and_resolves_box_names(cat):
     assert s["rack"] == "RACK-1" and s["well"] == "C1"           # box resolved from its name
     assert s["attributes"] == {"Strain ID": "47054", "Organism": "Pseudomonas putida", "Growth Media": "LB"}  # junk column dropped
     assert cat.rack("RACK-1")["name"] == "Box 01"
-    assert cat.counts() == {"stocks": 3, "racks": 1, "in_boxes": 3, "planned": 1}   # Box 09 has no barcode: skipped, reported
+    assert cat.counts() == {"stocks": 4, "racks": 2, "in_boxes": 4, "planned": 2}   # Box 09 is only a name: kept as a listed box
 
 
 def test_reimport_updates_and_never_blanks(cat):
@@ -82,3 +82,76 @@ def test_bad_files():
         read_table(b"just one line", "a.csv")
     with pytest.raises(ValueError):
         read_table(b"a,b\n1,2\n", "a.csv")
+
+
+GRID = b"Box 03,1,2,3,4,5,6,7,8,9,10,11,12\nA,strain one,strain two,---,,,,,,,,,\nB,strain three,,,,,,,,,,,\n"
+
+
+def test_listed_box_without_barcode_is_linked_when_scanned(cat):
+    assert [b["name"] for b in cat.pending()] == ["Box 09"]
+    cat.link_rack("~Box 09", "REALCODE")
+    assert cat.pending() == [] and cat.rack("REALCODE")["name"] == "Box 09" and cat.rack("REALCODE")["linked"]
+    assert list(cat.occupancy("REALCODE")) == ["A1"]
+    res = cat.place_rack("REALCODE", {"A1": "SCANNED"})            # the listed slot takes the tube's barcode
+    assert res["attached"] == 1 and cat.by_barcode("SCANNED")["name"] == "" and cat.by_barcode("SCANNED")["attributes"]["Organism"] == "nowhere"
+    with pytest.raises(ValueError):
+        cat.link_rack("~nothing", "X")
+    with pytest.raises(ValueError):
+        cat.link_rack("RACK-1", "Y")                                # only listed boxes can be linked
+
+
+def test_cannot_link_over_a_box_with_tubes(cat):
+    cat.import_table(*read_table(b"Box,Box Position,Name\nBox 20,A1,x\n", "b.csv")[:2])
+    with pytest.raises(ValueError, match="already has tubes"):
+        cat.link_rack("~Box 20", "RACK-1")
+
+
+def test_plate_map_grid_import(tmp_path):
+    c = Catalog(tmp_path / "g.db")
+    h, rows, *_ = read_table(GRID, "box3.csv")
+    assert rows == [["box3", "A1", "strain one"], ["box3", "A2", "strain two"], ["box3", "B1", "strain three"]]   # '---' is an empty position
+    r = c.import_table(h, rows)
+    assert r["added"] == 3 and c.pending()[0]["name"] == "box3" and c.search("strain two")["hits"][0]["well"] == "A2"
+    h, rows, *_ = read_table(GRID, "box3.csv", box="Box 03")
+    assert rows[0][0] == "Box 03"
+
+
+def test_xlsx_picks_the_box_list_and_reads_grid_sheets():
+    wb = openpyxl.Workbook()
+    wb.active.title = "Notes"
+    wb.active.append(["nothing useful"])
+    g = wb.create_sheet("Matrix Box template")
+    g.append([None, 1, 2, 3, 4, 5, 6, 7, 8])
+    g.append(["A", "s1", "---", "s3"])
+    buf = io.BytesIO()
+    wb.save(buf)
+    h, rows, sheet, _ = read_table(buf.getvalue(), "m.xlsx", box="Matrix 1")
+    assert sheet == "Matrix Box template" and rows == [["Matrix 1", "A1", "s1"], ["Matrix 1", "A3", "s3"]]
+
+
+def test_diff_shows_what_a_scan_would_change(cat):
+    cat.place_rack("RACK-1", {"A1": "TUBE-A1", "B1": "TUBE-B1", "C1": "TUBE-C1"})
+    cat.place_rack("RACK-2", {"A1": "TUBE-Z"})
+    # B1 and C1 swapped places, A1 left the box, Z came over from RACK-2, and Q is unknown
+    d = cat.diff_rack("RACK-1", {"B1": "TUBE-C1", "C1": "TUBE-B1", "D1": "TUBE-Z", "E1": "TUBE-Q"})
+    assert {(m["code"], m["from"], m["to"]) for m in d["moved_within"]} == {("TUBE-C1", "C1", "B1"), ("TUBE-B1", "B1", "C1")}
+    assert d["moved_in"][0]["from_box"] == "RACK-2" and [r["code"] for r in d["removed"]] == ["TUBE-A1"]
+    assert [n["code"] for n in d["new"]] == ["TUBE-Q"] and d["changes"] == 5
+    assert cat.by_barcode("TUBE-B1")["well"] == "B1"                       # diff wrote nothing
+    cat.place_rack("RACK-1", {"B1": "TUBE-C1", "C1": "TUBE-B1", "D1": "TUBE-Z", "E1": "TUBE-Q"})
+    assert cat.by_barcode("TUBE-C1")["well"] == "B1" and cat.by_barcode("TUBE-Z")["rack"] == "RACK-1"
+    assert cat.by_barcode("TUBE-A1")["rack"] is None and cat.by_barcode("TUBE-A1")["name"] is not None   # record kept
+    assert cat.diff_rack("RACK-1", {"B1": "TUBE-C1"})["unchanged"] == 1
+
+
+def test_table_edits_move_stocks_and_refuse_collisions(cat):
+    a = cat.by_barcode("TUBE-B1")
+    assert cat.update(a["id"], name="renamed", well="F6")["well"] == "F6"
+    with pytest.raises(ValueError, match="already belongs"):
+        cat.update(a["id"], well="C1")                                   # TUBE-C1 sits there
+    with pytest.raises(ValueError, match="needs both"):
+        cat.update(a["id"], rack="")
+    assert cat.update(a["id"], rack="", well="")["rack"] is None
+    s = cat.create("fresh", rack="RACK-1", well="H12", attributes={"Media": "LB"})
+    assert cat.resolve_rack("box 01") == "RACK-1" and cat.resolve_rack("nope") is None
+    assert s["planned"] and len(cat.all()) == 5

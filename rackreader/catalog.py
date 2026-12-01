@@ -38,6 +38,7 @@ ALIASES = {
 }
 JUNK_HEADERS = re.compile(r"^(label\d*|column\d+|unnamed.*)$", re.I)
 WELL = re.compile(r"^[A-Z]{1,2}\d{1,2}$")
+PENDING = "~"  # prefix of the key of a box that has no barcode yet
 
 
 def clean_place(text: str) -> str:
@@ -58,29 +59,64 @@ def _text(v) -> str:
     return "" if s in ("---", "--") or s.startswith("#N/A") or s.startswith("#NAME") or s.startswith("#REF") else s
 
 
-def read_table(data: bytes, filename="", sheet=None):
-    """(header, rows, sheet_used, sheet_names) from an .xlsx or a CSV/TSV file."""
+def read_grid(rows, box):
+    """A plate-map sheet: a header row 1..n, then rows A, B, ... with the name of what is in each position.
+    Returns (header, rows) in the listing form, or None when the sheet has no such grid."""
+    for hi, r in enumerate(rows):
+        nums = [(i, int(c)) for i, c in enumerate(r) if re.fullmatch(r"\d{1,2}", c or "")]
+        run = [(i, n) for k, (i, n) in enumerate(nums) if k == 0 or (i == nums[k - 1][0] + 1 and n == nums[k - 1][1] + 1)]
+        if len(run) < 6 or run[0][1] != 1:
+            continue
+        first = run[0][0]
+        out = []
+        for row in rows[hi + 1:]:
+            lab = row[first - 1].strip().upper() if first >= 1 and first - 1 < len(row) else ""
+            if not re.fullmatch(r"[A-Z]", lab):
+                if out:
+                    break
+                continue
+            for i, n in run:
+                v = row[i].strip() if i < len(row) else ""
+                if v:
+                    out.append([box, f"{lab}{n}", v])
+        if out:
+            return ["Box", "Box Position", "Name"], out
+    return None
+
+
+def read_table(data: bytes, filename="", sheet=None, box=""):
+    """(header, rows, sheet_used, sheet_names) from an .xlsx or a CSV/TSV file. A sheet may be a listing (one row per tube or
+    position) or a plate-map grid; a grid is read as the box ``box`` (default: the sheet's name)."""
     if filename.lower().endswith((".xlsx", ".xlsm")):
         import openpyxl
         wb = openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=True)
         names = wb.sheetnames
         if sheet and sheet not in names:
             raise ValueError(f"no sheet named {sheet!r}; the file has: {', '.join(names)}")
-        order = [sheet] if sheet else sorted(names, key=lambda n: "stock" not in n.lower())
+        order = [sheet] if sheet else sorted(names, key=lambda n: not any(k in n.lower() for k in ("stock", "box list")))
         for n in order:
             rows = [[_text(c) for c in r] for r in wb[n].iter_rows(values_only=True)]
             rows = [r for r in rows if any(r)]
-            if rows and _find(rows[0], "barcode", "well"):
+            if rows and _find(rows[0], "barcode"):
                 return rows[0], rows[1:], n, names
-        raise ValueError("no sheet has a header row with a barcode or position column")
+            grid = read_grid(rows, box.strip() or n.strip())
+            if grid:
+                return grid[0], grid[1], n, names
+            if rows and _find(rows[0], "well"):
+                return rows[0], rows[1:], n, names
+        raise ValueError("no sheet looks like a box list (a header row with a position or barcode column) or a plate map (columns 1-12, rows A-H)")
     text = data.decode("utf-8-sig", errors="replace").strip()
     dialect = csv.excel_tab if "\t" in text.splitlines()[0] else csv.excel
     rows = [[_text(c) for c in r] for r in csv.reader(io.StringIO(text), dialect)]
     rows = [r for r in rows if any(r)]
     if len(rows) < 2:
         raise ValueError("the file needs a header row and at least one row")
+    if not _find(rows[0], "barcode"):
+        grid = read_grid(rows, box.strip() or Path(filename).stem or "Box")
+        if grid:
+            return grid[0], grid[1], "", []
     if not _find(rows[0], "barcode", "well"):
-        raise ValueError("no barcode or position column in the header row (e.g. 'Scan Barcode', 'Box Position')")
+        raise ValueError("no barcode or position column in the header row (e.g. 'Scan Barcode', 'Box Position'), and it is not a plate map")
     return rows[0], rows[1:], "", []
 
 
@@ -126,20 +162,52 @@ class Catalog:
             r = c.execute(self._SELECT + " WHERE s.barcode=?", (barcode.strip(),)).fetchone()
         return self._stock(r) if r else None
 
-    def update(self, sid, name=None, description=None, attributes=None, barcode=None):
+    def update(self, sid, name=None, description=None, attributes=None, barcode=None, rack=None, well=None):
+        """``rack``/``well`` move the stock ("" takes it out of its box); a position already holding another stock is refused."""
         cur = self.get(sid)
         if cur is None:
             raise KeyError(sid)
-        fields = {"name": cur["name"] if name is None else name.strip(),
+        new_rack, new_well = cur["rack"], cur["well"]
+        if rack is not None or well is not None:
+            new_rack = (rack if rack is not None else cur["rack"]) or None
+            new_well = ((well if well is not None else cur["well"]) or "").strip().upper() or None
+            if (new_rack is None) != (new_well is None):
+                raise ValueError("a position needs both a box and a position like A1")
+            if new_well and not WELL.match(new_well):
+                raise ValueError(f"{new_well!r} is not a position like A1")
+        fields = {"rack": new_rack, "well": new_well, "name": cur["name"] if name is None else name.strip(),
                   "description": cur["description"] if description is None else description.strip(),
                   "attributes": json.dumps(cur["attributes"] if attributes is None else attributes),
                   "barcode": cur["barcode"] if barcode is None else (barcode.strip() or None), "updated": now()}
         try:
             with self._lock, self._conn() as c:
-                c.execute("UPDATE stocks SET name=:name, description=:description, attributes=:attributes, barcode=:barcode, updated=:updated WHERE id=:id",
+                c.execute("UPDATE stocks SET rack=:rack, well=:well, name=:name, description=:description, attributes=:attributes, barcode=:barcode, updated=:updated WHERE id=:id",
                           {**fields, "id": sid})
         except sqlite3.IntegrityError:
-            raise ValueError("that barcode belongs to another stock")
+            raise ValueError("that barcode or position already belongs to another stock")
+        return self.get(sid)
+
+    def all(self, limit=5000) -> list:
+        with self._conn() as c:
+            return [self._stock(r) for r in c.execute(self._SELECT + " ORDER BY r.name COLLATE NOCASE, s.rack, s.well, s.id LIMIT ?", (limit,))]
+
+    def resolve_rack(self, text: str):
+        """The key of a box given its barcode or name (case-insensitive); None when nothing matches."""
+        text = (text or "").strip()
+        with self._conn() as c:
+            r = c.execute("SELECT barcode FROM racks WHERE barcode=?", (text,)).fetchone() or \
+                c.execute("SELECT barcode FROM racks WHERE lower(name)=lower(?) ORDER BY barcode LIKE '~%' LIMIT 1", (text,)).fetchone()
+        return r[0] if r else None
+
+    def create(self, name="", description="", attributes=None, barcode=None, rack=None, well=None) -> dict:
+        with self._lock, self._conn() as c:
+            try:
+                cur = c.execute("INSERT INTO stocks (barcode, rack, well, name, description, attributes, updated) VALUES (?,?,?,?,?,?,?)",
+                                ((barcode or "").strip() or None, rack or None, (well or "").strip().upper() or None, name.strip(), description.strip(),
+                                 json.dumps(attributes or {}), now()))
+            except sqlite3.IntegrityError:
+                raise ValueError("that barcode or position is already used by another stock")
+            sid = cur.lastrowid
         return self.get(sid)
 
     def delete(self, sid) -> bool:
@@ -149,7 +217,7 @@ class Catalog:
     def _racks_by_name(self, c):
         return {r["name"].lower(): r["barcode"] for r in c.execute("SELECT barcode, name FROM racks WHERE name != ''")}
 
-    def import_table(self, header, rows, dry_run=False) -> dict:
+    def import_table(self, header, rows, dry_run=False, default_box="") -> dict:
         """Add or update stocks from a table. Rows are matched by barcode, else by box + position; blank cells never erase."""
         low = [h.strip().lower() for h in header]
         col = {f: next((low.index(a) for a in al if a in low), None) for f, al in ALIASES.items()}
@@ -167,8 +235,9 @@ class Catalog:
         for n, r in enumerate(rows, start=2):
             g = lambda f: r[col[f]].strip() if col[f] is not None and col[f] < len(r) else ""
             code, rack, rname, well = g("barcode"), g("rack"), g("rack_name"), g("well").upper()
+            rname = rname or default_box
             if not rack and rname:
-                rack = by_name.get(rname.lower(), "")
+                rack = by_name.get(rname.lower()) or PENDING + rname
             if not code and not well:
                 out["skipped"] += 1
                 continue
@@ -177,7 +246,7 @@ class Catalog:
                 out["skipped"] += 1
                 continue
             if well and not rack:
-                out["errors"].append(f"row {n}: position {well} needs a box (barcode or a box name already known)")
+                out["errors"].append(f"row {n}: position {well} needs a box (a box barcode or a box name)")
                 out["skipped"] += 1
                 continue
             attrs = {header[i].strip().rstrip(":").strip(): r[i].strip() for i in extra if i < len(r) and r[i].strip()}
@@ -286,6 +355,38 @@ class Catalog:
                     "in_boxes": one("SELECT count(*) FROM stocks WHERE rack IS NOT NULL"), "planned": one("SELECT count(*) FROM stocks WHERE rack IS NOT NULL AND barcode IS NULL")}
 
     # ---- racks
+    def diff_rack(self, rack: str, wells: dict) -> dict:
+        """What confirming a scan of ``rack`` would change (``wells`` = {well: tube code}); nothing is written."""
+        label = lambda s: s["name"] or next(iter(s["attributes"].values()), "") if s else ""
+        out = {"moved_within": [], "moved_in": [], "returned": [], "attached": [], "new": [], "removed": [], "unchanged": 0}
+        with self._conn() as c:
+            by_code = {s["barcode"]: s for s in map(self._stock, c.execute(self._SELECT + " WHERE s.barcode IS NOT NULL"))}
+            planned = {s["well"]: s for s in map(self._stock, c.execute(self._SELECT + " WHERE s.rack=? AND s.barcode IS NULL", (rack,)))}
+        scanned = {code for code in wells.values() if code}
+        for well, code in sorted(wells.items(), key=lambda kv: (kv[0][0], int(kv[0][1:]))):
+            if not code:
+                continue
+            t = by_code.get(code)
+            row = {"code": code, "name": label(t), "to": well}
+            if t and t["rack"] == rack:
+                if t["well"] == well:
+                    out["unchanged"] += 1
+                else:
+                    out["moved_within"].append({**row, "from": t["well"]})
+            elif t and t["rack"]:
+                out["moved_in"].append({**row, "from": t["well"], "from_box": t["rack_name"] or t["rack"]})
+            elif t:
+                out["returned"].append(row)
+            elif well in planned:
+                out["attached"].append({**row, "name": label(planned[well])})
+            else:
+                out["new"].append(row)
+        for code, t in by_code.items():
+            if t["rack"] == rack and code not in scanned:
+                out["removed"].append({"code": code, "name": label(t), "from": t["well"]})
+        out["changes"] = sum(len(out[k]) for k in ("moved_within", "moved_in", "returned", "attached", "new", "removed"))
+        return out
+
     def place_rack(self, rack: str, wells: dict, scan_id="", when=None) -> dict:
         """Record a confirmed scan of ``rack`` (``wells`` = {well: tube code}). A tube is in one place at a time. Tubes the box no longer
         shows are taken out of it (their records stay); a planned slot takes the barcode of the tube found in it."""
@@ -316,6 +417,35 @@ class Catalog:
                     res["created"] += 1
         return res
 
+    def pending(self) -> list:
+        """Boxes listed in a spreadsheet that no scanned rack has been linked to yet."""
+        with self._conn() as c:
+            return [dict(r) for r in c.execute("""SELECT r.barcode, r.name, r.place, (SELECT count(*) FROM stocks s WHERE s.rack = r.barcode) AS stocks
+                                                  FROM racks r WHERE r.barcode LIKE ? ORDER BY r.name COLLATE NOCASE""", (PENDING + "%",))]
+
+    def link_rack(self, pending: str, barcode: str):
+        """Make a listed box (``~Box 01``) the rack with this barcode: its positions and tubes move to the barcode."""
+        barcode = barcode.strip()
+        if not pending.startswith(PENDING) or not barcode or barcode.startswith(PENDING):
+            raise ValueError("link a listed box to a real rack barcode")
+        with self._lock, self._conn() as c:
+            src = c.execute("SELECT * FROM racks WHERE barcode=?", (pending,)).fetchone()
+            if src is None:
+                raise ValueError(f"no listed box {pending[1:]!r}")
+            dst = c.execute("SELECT * FROM racks WHERE barcode=?", (barcode,)).fetchone()
+            if dst is not None:
+                if c.execute("SELECT count(*) FROM stocks WHERE rack=?", (barcode,)).fetchone()[0]:
+                    raise ValueError(f"the rack {barcode} already has tubes recorded: choose \"a new box\" or edit it from Boxes")
+                c.execute("DELETE FROM racks WHERE barcode=?", (barcode,))
+            c.execute("UPDATE racks SET barcode=?, updated=? WHERE barcode=?", (barcode, now(), pending))
+            c.execute("UPDATE stocks SET rack=? WHERE rack=?", (barcode, pending))
+
+    def occupancy(self, rack: str) -> dict:
+        """{well: what the lists say is there (its name, else a listed value, else the barcode)} for a box."""
+        with self._conn() as c:
+            return {r["well"]: r["name"] or next(iter(json.loads(r["attributes"] or "{}").values()), "") or r["barcode"] or "listed"
+                    for r in c.execute("SELECT well, name, barcode, attributes FROM stocks WHERE rack=?", (rack,))}
+
     def set_rack(self, barcode, name=None, place=None):
         with self._lock, self._conn() as c:
             c.execute("INSERT OR IGNORE INTO racks (barcode, updated) VALUES (?,?)", (barcode, now()))
@@ -333,7 +463,7 @@ class Catalog:
         stocks.sort(key=lambda s: (s["well"][0], int(s["well"][1:])))
         letters = max((ord(s["well"][0]) - 64 for s in stocks), default=8)
         numbers = max((int(s["well"][1:]) for s in stocks), default=12)
-        return {**dict(r), "stocks": stocks, "rows": letters, "cols": numbers}
+        return {**dict(r), "stocks": stocks, "rows": letters, "cols": numbers, "linked": not barcode.startswith(PENDING)}
 
     def browse(self, path="") -> dict:
         """A folder view over the boxes' places: ``folders`` are the next path segments below ``path`` with the number of boxes under each."""

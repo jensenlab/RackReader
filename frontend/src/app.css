@@ -51,3 +51,11 @@ aside li.sel { border-color:var(--accent); } aside small { color:var(--muted); }
 .cols2 { display:grid; grid-template-columns:repeat(auto-fit, minmax(340px,1fr)); gap:20px; align-items:start; }
 .side label { margin-top:8px; } .side label input, .side label textarea { color:var(--fg); }
 .grid td.empty { opacity:.55; }
+.sheetwrap { overflow:auto; max-height:70vh; }
+.sheet th.click { cursor:pointer; user-select:none; white-space:nowrap; position:sticky; top:0; background:var(--card); }
+.sheet .filters th { top:34px; padding:2px 4px; background:var(--card); position:sticky; } .sheet .filters input { width:100%; min-width:60px; font-size:12px; padding:3px 5px; }
+.sheet td { cursor:cell; } .sheet td input { width:100%; min-width:80px; }
+.sheet button.link { background:none; border:0; color:var(--muted,#667); cursor:pointer; padding:0 4px; }
+.nowrap { white-space:nowrap; }
+.diff { border:1px solid var(--line); border-radius:6px; padding:8px 10px; margin:8px 0; background:var(--card); }
+.diff ul { margin:4px 0 4px 18px; padding:0; } .diff summary { cursor:pointer; }

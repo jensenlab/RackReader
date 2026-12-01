@@ -10,14 +10,29 @@ export default function RackView({ scan, onChange, act, onOpenBox }) {
   const [expected, setExpected] = useState("");
   const [user, setUser] = useState(() => localStorage.getItem("rr-user") || "");
   const [inv, setInv] = useState(null);
+  const [link, setLink] = useState("");
+  const [check, setCheck] = useState(null);
+  const [diff, setDiff] = useState(null);
   const [invConfigured, setInvConfigured] = useState(false);
   useEffect(() => { api.integration().then((c) => setInvConfigured(c.configured)).catch(() => {}); }, []);
+
+  const boxKnown = scan.box?.known;
+  const wantCheck = scan.rack && (link || boxKnown);
+  useEffect(() => {
+    if (!wantCheck) { setCheck(null); return; }
+    api.boxCheck(scan.id, link).then(setCheck).catch(() => setCheck(null));
+  }, [scan.id, link, wantCheck, scan.rack?.wells]);
 
   if (scan.state === "failed") return <div className="notice err">Scan failed: {scan.error}</div>;
   if (!scan.rack) return <p className="muted">{scan.state === "scanning" ? "Scanning… the flatbed takes about a minute." : "Reading barcodes…"}</p>;
 
   const { rack, blockers, comparison } = scan;
   const locked = scan.state === "confirmed";
+  const diffBox = link || scan.rack?.box_code || "";
+  useEffect(() => {
+    if (locked || !scan.rack || !diffBox) { setDiff(null); return; }
+    api.catalogDiff(scan.id, diffBox).then(setDiff).catch(() => setDiff(null));
+  }, [scan.id, diffBox, locked, scan.rack?.wells]);
   const byWell = Object.fromEntries(rack.wells.map((w) => [w.well, w]));
   const verdict = comparison?.verdict || {};
   const well = byWell[sel];
@@ -53,8 +68,8 @@ export default function RackView({ scan, onChange, act, onOpenBox }) {
                     const w = byWell[`${L}${j + 1}`];
                     const v = verdict[`${L}${j + 1}`]?.result;
                     return (
-                      <td key={j} className={`${w.status} ${v ? "v-" + v : ""} ${sel === w.well ? "pick" : ""} ${w.flags.includes("duplicate") ? "dup" : ""}`}
-                          onClick={() => setSel(w.well)} title={`${w.well}: ${scan.names?.[w.code] || w.code || w.status}`}>
+                      <td key={j} className={`${w.status} ${check && (check.missing.includes(w.well) ? "v-missing" : check.unlisted.includes(w.well) ? "v-unexpected" : "")} ${v ? "v-" + v : ""} ${sel === w.well ? "pick" : ""} ${w.flags.includes("duplicate") ? "dup" : ""}`}
+                          onClick={() => setSel(w.well)} title={`${w.well}: ${scan.names?.[w.code] || check?.names?.[w.well] || w.code || w.status}`}>
                         {w.code ? w.code.slice(-4) : w.status === "empty" ? "·" : "?"}
                       </td>
                     );
@@ -71,7 +86,7 @@ export default function RackView({ scan, onChange, act, onOpenBox }) {
         </div>
 
         <div className="side">
-          {well && <WellPanel scan={scan} name={scan.names?.[well.code]} well={well} verdict={verdict[well.well]} locked={locked}
+          {well && <WellPanel scan={scan} name={scan.names?.[well.code] || check?.names?.[well.well]} well={well} verdict={verdict[well.well]} locked={locked}
                               onEdit={(body) => run(api.editWell(scan.id, well.well, body))} />}
 
           <h3>Expected layout</h3>
@@ -84,6 +99,23 @@ export default function RackView({ scan, onChange, act, onOpenBox }) {
           )}
 
           <h3>Save</h3>
+          {!locked && scan.box && !boxKnown && (
+            <label>Which box is this?
+              <select value={link} onChange={(e) => setLink(e.target.value)}>
+                <option value="">A new box (not in any list)</option>
+                {(scan.pending_boxes || []).map((b) => <option key={b.barcode} value={b.barcode}>{b.name} (listed, {b.stocks} positions)</option>)}
+              </select>
+            </label>
+          )}
+          {!locked && boxKnown && <p className="muted small">Known box: {scan.box.name || rack.box_code}, {scan.box.listed} positions listed.</p>}
+          {check && (check.missing.length > 0 || check.unlisted.length > 0) && !locked && (
+            <div className="bad-text small">
+              {check.missing.length > 0 && <p>The list has tubes, but none was found at: {check.missing.join(", ")} (dashed red).</p>}
+              {check.unlisted.length > 0 && <p>A tube was found where the list has none: {check.unlisted.join(", ")} (dashed red).</p>}
+            </div>
+          )}
+          {check && check.missing.length === 0 && check.unlisted.length === 0 && !locked && <p className="ok-text small">The tubes found match the positions in the list.</p>}
+          {diff && diff.changes > 0 && !locked && <InventoryDiff diff={diff} />}
           {blockers.length > 0 && !locked && <ul className="blockers">{blockers.map((b) => <li key={b}>{b}</li>)}</ul>}
           {locked ? (
             <>
@@ -93,7 +125,7 @@ export default function RackView({ scan, onChange, act, onOpenBox }) {
           ) : (
             <div className="row">
               <input placeholder="Your name" value={user} onChange={(e) => { setUser(e.target.value); localStorage.setItem("rr-user", e.target.value); }} />
-              <button className="primary" disabled={blockers.length > 0} onClick={() => run(api.confirm(scan.id, user))}>Confirm rack</button>
+              <button className="primary" disabled={blockers.length > 0} onClick={() => run(api.confirm(scan.id, user, link || null))}>Confirm rack</button>
             </div>
           )}
           <div className="row">
@@ -123,6 +155,29 @@ export default function RackView({ scan, onChange, act, onOpenBox }) {
           )}
         </div>
       </div>
+    </div>
+  );
+}
+
+
+function InventoryDiff({ diff }) {
+  const groups = [
+    ["moved_within", "Moved inside this box", (r) => `${r.name || r.code}: ${r.from} → ${r.to}`],
+    ["moved_in", "Moved here from another box", (r) => `${r.name || r.code}: ${r.from_box} ${r.from} → ${r.to}`],
+    ["returned", "Back in a box", (r) => `${r.name || r.code} → ${r.to}`],
+    ["attached", "Listed positions that got their tube", (r) => `${r.name || r.code} at ${r.to}`],
+    ["new", "New tubes (not in the inventory yet)", (r) => `${r.code} at ${r.to}`],
+    ["removed", "No longer in this box", (r) => `${r.name || r.code} (was ${r.from})`],
+  ];
+  return (
+    <div className="diff small">
+      <b>Confirming will update the inventory ({diff.changes} change{diff.changes === 1 ? "" : "s"}):</b>
+      {groups.filter(([k]) => diff[k].length).map(([k, title, fmt]) => (
+        <details key={k} open={diff[k].length <= 6}>
+          <summary>{title} ({diff[k].length})</summary>
+          <ul>{diff[k].map((r, i) => <li key={i}>{fmt(r)}</li>)}</ul>
+        </details>
+      ))}
     </div>
   );
 }
