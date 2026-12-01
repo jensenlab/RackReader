@@ -14,6 +14,7 @@ export default function SheetTab({ act, onOpenBox }) {
   const [filters, setFilters] = useState({});
   const [q, setQ] = useState("");
   const [sort, setSort] = useState({ key: "", dir: 1 });
+  const [pick, setPick] = useState(null); // the highlighted cell: {id, key}
 
   const load = useCallback(() => act(api.stocks()).then((r) => r && setData(r)), [act]);
   useEffect(() => { load(); }, [load]);
@@ -42,7 +43,7 @@ export default function SheetTab({ act, onOpenBox }) {
         </label>
       </div>
       <div className="bar">
-        <span className="muted">{data ? `${rows.length} of ${data.stocks.length} stocks. This view is read-only. To edit, open a box and switch to its List view.` : "Loading…"}</span>
+        <span className="muted">{data ? `${rows.length} of ${data.stocks.length} stocks. Click a cell to highlight it; double-click to open its box. This view is read-only: to edit, open a box and use its List view.` : "Loading…"}</span>
         <button onClick={() => { setFilters({}); setQ(""); }}>Clear search</button>
       </div>
       <div className="sheetwrap">
@@ -59,9 +60,10 @@ export default function SheetTab({ act, onOpenBox }) {
           </thead>
           <tbody>
             {rows.map((s) => (
-              <tr key={s.id} className={s.rack ? "click" : ""} onClick={() => s.rack && onOpenBox(s.rack, s.well)}>
+              <tr key={s.id}>
                 {cols.map((c) => (
-                  <td key={c.key} className={(c.mono ? "mono " : "") + (c.wide ? "wide" : "")} title={String(cellValue(s, c.key))}>
+                  <td key={c.key} className={(c.mono ? "mono " : "") + (c.wide ? "wide " : "") + (pick?.id === s.id && pick.key === c.key ? "picked" : "")} title={String(cellValue(s, c.key))}
+                      onClick={() => setPick({ id: s.id, key: c.key })} onDoubleClick={() => s.rack && onOpenBox(s.rack, s.well)}>
                     {c.key === "barcode" ? (s.barcode ? short(s.barcode) : <span className="muted">planned</span>) : cellValue(s, c.key)}
                   </td>
                 ))}

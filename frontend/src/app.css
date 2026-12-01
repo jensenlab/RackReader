@@ -174,3 +174,4 @@ button, .btn, input, select, textarea { font-size:13px; line-height:20px; } .chi
 .boxlist td.inblock { background:rgba(80,130,255,.22); } .boxlist td.here.inblock { background:rgba(80,130,255,.34); }
 .boxlist td.dirty { box-shadow:inset 0 0 0 100px rgba(230,170,40,.22); font-weight:600; } .boxlist td.dirty.tube { box-shadow:inset 0 0 0 100px rgba(221,51,51,.25); }
 .boxview > .boxlistslot { flex:1; min-height:0; display:flex; flex-direction:column; } .boxview > .boxlistslot[hidden] { display:none; }
+.sheet td.picked { outline:2px solid var(--accent); outline-offset:-2px; background:rgba(80,130,255,.18); } .sheet td { cursor:default; }
