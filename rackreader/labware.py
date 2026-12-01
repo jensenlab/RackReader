@@ -33,7 +33,7 @@ def well_name(letter_idx: int, number: int) -> str:
 def name_well(i: int, j: int, spec: LabwareSpec, rotated_180: bool) -> str:
     """Name for lattice node (i across, j down).
 
-    The box code sits in the H12 corner. Normal: the code is at the bottom-right and A1 is the top-left node.
+    On a Thermo box the code sits in the H12 corner (on an Altemis box, at the A1 side). Normal: the code is at the bottom-right and A1 is the top-left node.
     With the rack loaded turned 180 degrees the code is at the top-left and A1 is the bottom-right node.
     """
     if rotated_180:

@@ -91,8 +91,9 @@ BOX_CODE = re.compile(r"[A-Za-z0-9]{6,20}")
 
 def _find_box_code(g: np.ndarray, lattice: Lattice, window, pitch: float):
     """Find the box code near one of the four lattice corners. The code sits in the H12 corner of the box, so
-    the corner it is nearest tells the orientation: code at the bottom-right means A1 is top-left (normal),
-    code at the top-left means the rack is turned 180 degrees (the other two would mean the rack was flipped
+    the corner it is nearest tells the orientation (for a Thermo box; read_rack reverses it for an Altemis box,
+    whose code is at the A1 side): code at the bottom-right means A1 is top-left (normal), code at the
+    top-left means the rack is turned 180 degrees (the other two would mean the rack was flipped
     over). Returns (text, orientation)."""
     nc, nr = lattice.n_cols, lattice.n_rows
     corners = {"rotated_180": (0, 0), "normal": (nc - 1, nr - 1), "mirrored_a": (nc - 1, 0), "mirrored_b": (0, nr - 1)}
@@ -171,7 +172,6 @@ def read_rack(gray: np.ndarray, dpi: float, spec: LabwareSpec = RACK_96, workers
         orientation = "unknown"
     elif not BOX_CODE.fullmatch(box_code):
         warnings.append(f"box code {box_code!r} looks unusual")
-    rotated = orientation == "rotated_180"
 
     h = int(0.58 * pitch)
     nodes = [(i, j, *lat.node(i, j)) for j in range(lat.n_rows) for i in range(lat.n_cols)]
@@ -192,6 +192,11 @@ def read_rack(gray: np.ndarray, dpi: float, spec: LabwareSpec = RACK_96, workers
     finally:
         if ex:
             ex.shutdown()
+    # the box code sits in the H12 corner of a Thermo box but at the A1 side of an Altemis box
+    kinds = Counter(d.tube_type for d, _ in res if d and d.valid)
+    if orientation in ("normal", "rotated_180") and (kinds["altemis"] > kinds["thermo"] or (not kinds and box_code.upper().startswith("ALT"))):
+        orientation = "rotated_180" if orientation == "normal" else "normal"
+    rotated = orientation == "rotated_180"
     wells = []
     for (i, j, x, y), (d, tex) in zip(nodes, res):
         name = name_well(i, j, spec, rotated)
