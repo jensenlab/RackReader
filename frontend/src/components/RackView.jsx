@@ -90,6 +90,11 @@ export default function RackView({ scan, onChange, act, onOpenBox, onBack }) {
       {/* 2. What was found, and anything that needs a look */}
       <div className="statusrow">
         {Object.entries(rack.counts).filter(([, v]) => v).map(([k, v]) => <span key={k} className={`chip ${k}`}>{v} {COUNT[k] || k}</span>)}
+        {!frozen && rack.counts.unreadable > 0 && scan.dpi < 600 && (
+          <span className="muted" title="Dot-peened tube codes have dots that 300 DPI barely resolves; 600 DPI reads them reliably">
+            Unreadable tubes? Choose 600 in the DPI box at the top and scan again.
+          </span>
+        )}
         {rack.orientation === "unknown" && !frozen && (
           <span className="bad-text">No box code found, so A1 is assumed top-left. <button onClick={() => run(api.editRack(scan.id, { orientation: "rotated_180" }))}>Flip 180°</button></span>
         )}
