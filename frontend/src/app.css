@@ -99,3 +99,4 @@ aside li.sel { border-color:var(--accent); } aside small { color:var(--muted); }
 .crumb-now { padding:4px 6px; font-weight:600; }
 .sheet { table-layout:auto; } .sheet td { max-width:16ch; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .sheet td.wide { max-width:none; white-space:normal; min-width:18ch; }
 .sheet td.mono { max-width:9ch; }
+.list tr.cur { background:var(--card); }

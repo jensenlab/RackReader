@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
-import ScanList from "./components/ScanList";
+import SavedRacks from "./components/SavedRacks";
 import RackView from "./components/RackView";
 import BoxesTab from "./components/BoxesTab";
 import SheetTab from "./components/SheetTab";
@@ -14,12 +14,14 @@ export default function App() {
   const [current, setCurrent] = useState(null);
   const [dpi, setDpi] = useState(300);
   const [error, setError] = useState("");
-  const [tab, setTab] = useState("scan");
+  const [tab, setTab] = useState("boxes");
   const [box, setBox] = useState(null);
+  const [viewing, setViewing] = useState(false); // a saved rack is open (rather than the list of them)
   const fileRef = useRef();
 
   const refreshList = useCallback(() => api.scans().then(setScans).catch((e) => setError(e.message)), []);
   const open = useCallback((id) => api.scan(id).then(setCurrent).catch((e) => setError(e.message)), []);
+  const show = useCallback((id) => { setTab("racks"); setViewing(true); open(id); }, [open]);
 
   useEffect(() => {
     api.config().then((c) => setDpi(c.dpi)).catch(() => {});
@@ -38,11 +40,11 @@ export default function App() {
   }, [current, open, refreshList]);
 
   const act = useCallback((p) => p.then((r) => { setError(""); return r; }).catch((e) => { if (e.message !== "OFFLINE") setError(e.message); }), []);
-  const startScan = () => act(api.startScan(dpi).then((r) => { open(r.id); refreshList(); }));
+  const startScan = () => act(api.startScan(dpi).then((r) => { show(r.id); refreshList(); }));
   const upload = (e) => {
     const f = e.target.files[0];
     e.target.value = "";
-    if (f) act(api.upload(f, dpi).then((r) => { open(r.id); refreshList(); }));
+    if (f) act(api.upload(f, dpi).then((r) => { show(r.id); refreshList(); }));
   };
 
   const busy = (current && BUSY.has(current.state)) || scanner?.kind === "scanning";
@@ -54,7 +56,6 @@ export default function App() {
           {scanner ? (scanner.ready ? `Scanner ready: ${scanner.name}` : `Scanner: ${scanner.kind}`) : "Checking scanner…"}
         </span>
         <span className="grow" />
-        <ScanList scans={scans} currentId={current?.id} onOpen={open} />
         <label>DPI
           <select value={dpi} onChange={(e) => setDpi(+e.target.value)}>
             {[200, 300, 600].map((d) => <option key={d}>{d}</option>)}
@@ -67,19 +68,22 @@ export default function App() {
       {scanner && !scanner.ready && scanner.detail && <div className="notice">{scanner.detail}</div>}
       {error && <div className="notice err" onClick={() => setError("")}>{error}</div>}
       <nav className="tabs">
-        {[["scan", "Scan"], ["boxes", "Boxes"], ["table", "Table"], ["settings", "Settings"]].map(([k, l]) => (
+        {[["boxes", "Boxes"], ["table", "Table"], ["racks", "Saved racks"], ["settings", "Settings"]].map(([k, l]) => (
           <button key={k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>{l}</button>
         ))}
       </nav>
       <div className="content">
-      {tab === "scan" && (
+      {tab === "racks" && (viewing && current ? (
         <main>
+          <nav className="crumbs">
+            <button onClick={() => setViewing(false)}>Saved racks</button>
+            <span className="crumb-now">/ {current.rack?.box_code || current.box_code || "rack"}</span>
+          </nav>
           <section>
-            {current ? <RackView scan={current} onChange={(s) => { setCurrent(s); refreshList(); }} act={act} onOpenBox={(code) => { setBox({ code }); setTab("boxes"); }} />
-                     : <p className="muted">Scan a rack, open an image, or pick a saved rack.</p>}
+            <RackView scan={current} onChange={(s) => { setCurrent(s); refreshList(); }} act={act} onOpenBox={(code) => { setBox({ code }); setTab("boxes"); }} />
           </section>
         </main>
-      )}
+      ) : <SavedRacks scans={scans} currentId={current?.id} onOpen={show} />)}
       {tab === "table" && <SheetTab act={act} onOpenBox={(code, well) => { setBox({ code, well }); setTab("boxes"); }} />}
       {tab === "boxes" && <BoxesTab open={box} setOpen={setBox} act={act} />}
       {tab === "settings" && <SettingsTab act={act} />}
