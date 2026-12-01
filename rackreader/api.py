@@ -320,6 +320,23 @@ def create_app(settings: Settings | None = None, scanner=None) -> FastAPI:
     class RackInfo(BaseModel):
         name: str | None = None
         place: str | None = None
+        rows: int | None = None
+        cols: int | None = None
+
+    class NewBox(BaseModel):
+        name: str
+        place: str = ""
+        rows: int = 8
+        cols: int = 12
+        barcode: str = ""
+
+    class TubeIn(BaseModel):
+        well: str
+        barcode: str
+
+    class FolderBody(BaseModel):
+        path: str
+        new_path: str | None = None
 
     @app.post("/api/catalog/import")
     async def catalog_import(file: UploadFile, dry_run: bool = False, sheet: str | None = None, box: str = ""):
@@ -386,8 +403,52 @@ def create_app(settings: Settings | None = None, scanner=None) -> FastAPI:
 
     @app.put("/api/catalog/racks/{barcode}")
     def catalog_rack_edit(barcode: str, body: RackInfo):
-        catalog.set_rack(barcode, body.name, body.place)
+        try:
+            catalog.set_rack(barcode, body.name, body.place, body.rows, body.cols)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
         return catalog.rack(barcode)
+
+    @app.post("/api/catalog/boxes", status_code=201)
+    def catalog_new_box(body: NewBox):
+        try:
+            return catalog.create_box(body.name, body.place, body.rows, body.cols, body.barcode)
+        except ValueError as e:
+            raise HTTPException(409, str(e))
+
+    @app.post("/api/catalog/racks/{barcode}/tube")
+    def catalog_put_tube(barcode: str, body: TubeIn):
+        """Put a tube in a position by typing or handheld-scanning its barcode (no flatbed scan)."""
+        try:
+            return catalog.put_tube(barcode, body.well, body.barcode)
+        except ValueError as e:
+            raise HTTPException(409, str(e))
+
+    @app.get("/api/catalog/folders")
+    def catalog_folders():
+        return {"folders": catalog.folders()}
+
+    @app.post("/api/catalog/folders", status_code=201)
+    def catalog_new_folder(body: FolderBody):
+        try:
+            return {"path": catalog.create_folder(body.path)}
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+
+    @app.put("/api/catalog/folders")
+    def catalog_rename_folder(body: FolderBody):
+        try:
+            return {"path": catalog.rename_folder(body.path, body.new_path or "")}
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+
+    @app.delete("/api/catalog/folders")
+    def catalog_delete_folder(path: str):
+        try:
+            catalog.delete_folder(path)
+        except ValueError as e:
+            raise HTTPException(409, str(e))
+        return {"ok": True}
 
     @app.get("/api/catalog/export.csv")
     def catalog_export():

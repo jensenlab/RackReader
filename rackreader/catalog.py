@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS stocks (id INTEGER PRIMARY KEY AUTOINCREMENT, barcode
 CREATE UNIQUE INDEX IF NOT EXISTS stocks_barcode ON stocks (barcode) WHERE barcode IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS stocks_slot ON stocks (rack, well) WHERE rack IS NOT NULL;
 CREATE TABLE IF NOT EXISTS racks (barcode TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', place TEXT NOT NULL DEFAULT '', updated TEXT);
+CREATE TABLE IF NOT EXISTS folders (path TEXT PRIMARY KEY);
 """
 ALIASES = {
     "barcode": ("barcode", "scan barcode", "tube barcode", "tube_barcode", "tube", "code", "id"),
@@ -131,6 +132,10 @@ class Catalog:
         self._lock = threading.Lock()
         with self._conn() as c:
             c.executescript(SCHEMA)
+            have = {r[1] for r in c.execute("PRAGMA table_info(racks)")}
+            for col in ("rows", "cols"):  # the size of a box (letters down x numbers across); older files lack it
+                if col not in have:
+                    c.execute(f"ALTER TABLE racks ADD COLUMN {col} INTEGER")
 
     @contextmanager
     def _conn(self):
@@ -446,13 +451,107 @@ class Catalog:
             return {r["well"]: r["name"] or next(iter(json.loads(r["attributes"] or "{}").values()), "") or r["barcode"] or "listed"
                     for r in c.execute("SELECT well, name, barcode, attributes FROM stocks WHERE rack=?", (rack,))}
 
-    def set_rack(self, barcode, name=None, place=None):
+    def set_rack(self, barcode, name=None, place=None, rows=None, cols=None):
         with self._lock, self._conn() as c:
             c.execute("INSERT OR IGNORE INTO racks (barcode, updated) VALUES (?,?)", (barcode, now()))
             if name is not None:
                 c.execute("UPDATE racks SET name=?, updated=? WHERE barcode=?", (name.strip(), now(), barcode))
             if place is not None:
                 c.execute("UPDATE racks SET place=?, updated=? WHERE barcode=?", (clean_place(place), now(), barcode))
+            if rows and cols:
+                if not (1 <= rows <= 16 and 1 <= cols <= 24):
+                    raise ValueError("a box can be at most 16 x 24")
+                c.execute("UPDATE racks SET rows=?, cols=?, updated=? WHERE barcode=?", (rows, cols, now(), barcode))
+
+    def create_box(self, name, place="", rows=8, cols=12, barcode="") -> dict:
+        """A new, empty box. Without a barcode it waits as a listed box (``~name``) until a rack is scanned for it."""
+        name, barcode = name.strip(), barcode.strip()
+        if not name:
+            raise ValueError("give the box a name")
+        if barcode.startswith(PENDING):
+            raise ValueError("a box barcode can't start with ~")
+        key = barcode or PENDING + name
+        with self._lock, self._conn() as c:
+            if c.execute("SELECT 1 FROM racks WHERE lower(name)=lower(?) OR barcode=?", (name, key)).fetchone():
+                raise ValueError(f"a box named {name!r} (or with that barcode) already exists")
+        self.set_rack(key, name, place, rows, cols)
+        return self.rack(key)
+
+    def put_tube(self, rack: str, well: str, code: str) -> dict:
+        """Put the tube with barcode ``code`` in ``well`` of ``rack`` without a scan (typed, or read by a handheld scanner).
+        An unknown tube is created; a known one moves here from wherever it was; a listed position without a barcode gets it."""
+        code, well = code.strip(), well.strip().upper()
+        if not code or not WELL.match(well):
+            raise ValueError("need a tube barcode and a position like A1")
+        box = self.rack(rack)
+        if box is None:
+            raise ValueError("no such box")
+        if (ord(well[0]) - 64 > box["rows"]) or int(well[1:]) > box["cols"] or int(well[1:]) < 1:
+            raise ValueError(f"{well} is outside this {box['rows']} x {box['cols']} box")
+        tube = self.by_barcode(code)
+        with self._lock, self._conn() as c:
+            slot = c.execute(self._SELECT + " WHERE s.rack=? AND s.well=?", (rack, well)).fetchone()
+            slot = self._stock(slot) if slot else None
+            if slot and slot["barcode"] == code:
+                return {"action": "unchanged", "stock": slot}
+            if slot and slot["barcode"]:
+                raise ValueError(f"{well} already holds {slot['name'] or slot['barcode']}: take it out first")
+            if tube and slot:
+                raise ValueError(f"{code} is already recorded as {tube['name'] or 'a tube'}, and {well} is listed as {slot['name'] or 'something else'}: "
+                                 "clear one of them first")
+            if tube:
+                came = tube["rack_name"] or tube["rack"] or ""
+                c.execute("UPDATE stocks SET rack=?, well=?, placed_at=?, updated=? WHERE id=?", (rack, well, now(), now(), tube["id"]))
+                sid, action = tube["id"], "moved" + (f" from {came}" if came else "")
+            elif slot:
+                c.execute("UPDATE stocks SET barcode=?, placed_at=?, updated=? WHERE id=?", (code, now(), now(), slot["id"]))
+                sid, action = slot["id"], "attached"
+            else:
+                sid = c.execute("INSERT INTO stocks (barcode, rack, well, attributes, placed_at, updated) VALUES (?,?,?,'{}',?,?)",
+                                (code, rack, well, now(), now())).lastrowid
+                action = "created"
+        return {"action": action, "stock": self.get(sid)}
+
+    # ---- folders: names for shelves and freezers; a box's ``place`` is the path of the folder it sits in
+    def folders(self) -> list:
+        with self._conn() as c:
+            paths = [r[0] for r in c.execute("SELECT path FROM folders")] + [r[0] for r in c.execute("SELECT DISTINCT place FROM racks WHERE place != ''")]
+        out = set()
+        for p in paths:
+            segs = p.split("/")[1:]
+            out.update("/" + "/".join(segs[:i]) for i in range(1, len(segs) + 1))
+        return sorted(out, key=str.lower)
+
+    def create_folder(self, path):
+        path = clean_place(path)
+        if not path:
+            raise ValueError("give the folder a name")
+        with self._lock, self._conn() as c:
+            c.execute("INSERT OR IGNORE INTO folders (path) VALUES (?)", (path,))
+        return path
+
+    def rename_folder(self, old, new):
+        old, new = clean_place(old), clean_place(new)
+        if not old or not new:
+            raise ValueError("give the folder a name")
+        if new == old or new.startswith(old + "/"):
+            raise ValueError("a folder can't go inside itself")
+        swap = lambda p: new + p[len(old):] if p == old or p.startswith(old + "/") else p
+        with self._lock, self._conn() as c:
+            for (p,) in c.execute("SELECT DISTINCT place FROM racks").fetchall():
+                if swap(p) != p:
+                    c.execute("UPDATE racks SET place=? WHERE place=?", (swap(p), p))
+            paths = [r[0] for r in c.execute("SELECT path FROM folders")]
+            c.execute("DELETE FROM folders")
+            c.executemany("INSERT OR IGNORE INTO folders (path) VALUES (?)", [(swap(p),) for p in paths + [old]])
+        return new
+
+    def delete_folder(self, path):
+        path = clean_place(path)
+        with self._lock, self._conn() as c:
+            if c.execute("SELECT 1 FROM racks WHERE place=? OR place LIKE ?", (path, path + "/%")).fetchone():
+                raise ValueError("the folder still has boxes in it: move them out first")
+            c.execute("DELETE FROM folders WHERE path=? OR path LIKE ?", (path, path + "/%"))
 
     def rack(self, barcode):
         with self._conn() as c:
@@ -461,8 +560,8 @@ class Catalog:
                 return None
             stocks = [self._stock(s) for s in c.execute("SELECT * FROM stocks WHERE rack=?", (barcode,))]
         stocks.sort(key=lambda s: (s["well"][0], int(s["well"][1:])))
-        letters = max((ord(s["well"][0]) - 64 for s in stocks), default=8)
-        numbers = max((int(s["well"][1:]) for s in stocks), default=12)
+        letters = max([ord(s["well"][0]) - 64 for s in stocks] + [r["rows"] or 8])
+        numbers = max([int(s["well"][1:]) for s in stocks] + [r["cols"] or 12])
         return {**dict(r), "stocks": stocks, "rows": letters, "cols": numbers, "linked": not barcode.startswith(PENDING)}
 
     def browse(self, path="") -> dict:
@@ -470,11 +569,16 @@ class Catalog:
         path = clean_place(path)
         base = path.split("/")[1:] if path else []
         with self._conn() as c:
-            racks = [dict(r) for r in c.execute("""SELECT r.barcode, r.name, r.place,
+            empty = [r[0] for r in c.execute("SELECT path FROM folders")]
+            racks = [dict(r) for r in c.execute("""SELECT r.barcode, r.name, r.place, r.updated, COALESCE(r.rows, 8) AS rows, COALESCE(r.cols, 12) AS cols,
                         (SELECT count(*) FROM stocks s WHERE s.rack = r.barcode) AS stocks,
                         (SELECT count(*) FROM stocks s WHERE s.rack = r.barcode AND s.barcode IS NOT NULL) AS scanned
                         FROM racks r ORDER BY r.name COLLATE NOCASE, r.barcode""")]
         folders, here = {}, []
+        for p in empty:  # folders made by hand show up even with nothing in them
+            segs = p.split("/")[1:]
+            if segs[:len(base)] == base and len(segs) > len(base):
+                folders.setdefault(segs[len(base)], 0)
         for r in racks:
             segs = r["place"].split("/")[1:] if r["place"] else []
             if segs[:len(base)] != base:

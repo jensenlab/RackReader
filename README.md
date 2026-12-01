@@ -38,7 +38,11 @@ position. Import them under **Settings** (.xlsx or .csv): a list with `Box` and 
 Boxes listed this way wait as *pending* until a scan of the physical box is confirmed and linked ("Which box is this?"), which
 attaches each tube's barcode to the position it sits in. Stock lists of containers that cannot be scanned are not what this is for.
 
-- **Boxes** browses boxes by where they are kept (`/-80 Freezer/Shelf 2`, like folders) and shows each box as an editable grid.
+- **Boxes** browses boxes like files, as icons or a list (your choice is remembered). **+** makes a new box (8×12, 9×9, 10×10 or 5×5), a new
+  folder, or imports a spreadsheet. Folders are just labels for freezers and shelves (`/-80 Freezer/Shelf 2`): make, rename and delete
+  empty ones, and drag a box onto a folder or a breadcrumb to move it. Opening a box shows an editable grid. To put a tube in a box
+  without a flatbed scan, pick a position and type or hand-scan its barcode (a USB scanner is just keyboard input); the cursor moves on
+  to the next empty position. A tube already in another box moves here. The camera reader itself still reads 8×12 racks only.
 - **Table** is a spreadsheet of all stocks with a search box on top (scan a tube barcode, or type a name, strain, media; every word must
   match somewhere). Click a cell to edit it (name, box, position, any column), click a header to sort, type under
   a header to filter, add or delete rows.

@@ -155,3 +155,35 @@ def test_table_edits_move_stocks_and_refuse_collisions(cat):
     s = cat.create("fresh", rack="RACK-1", well="H12", attributes={"Media": "LB"})
     assert cat.resolve_rack("box 01") == "RACK-1" and cat.resolve_rack("nope") is None
     assert s["planned"] and len(cat.all()) == 5
+
+
+def test_boxes_folders_and_tubes_without_a_scan(cat):
+    box = cat.create_box("Freezer box 9", "/-80/Shelf 2", rows=9, cols=9)
+    assert (box["rows"], box["cols"]) == (9, 9) and not box["linked"]
+    with pytest.raises(ValueError, match="already exists"):
+        cat.create_box("freezer BOX 9")
+    assert cat.put_tube(box["barcode"], "I9", "HAND-1")["action"] == "created"
+    with pytest.raises(ValueError, match="outside"):
+        cat.put_tube(box["barcode"], "A10", "HAND-2")
+    with pytest.raises(ValueError, match="already holds"):
+        cat.put_tube(box["barcode"], "I9", "HAND-3")
+    other = cat.create_box("Other box")
+    cat.put_tube(other["barcode"], "C3", "TUBE-A1")
+    assert cat.put_tube(box["barcode"], "A1", "TUBE-A1")["action"].startswith("moved from")
+    assert cat.by_barcode("TUBE-A1")["rack"] == box["barcode"]
+    assert cat.put_tube(box["barcode"], "A1", "TUBE-A1")["action"] == "unchanged"
+    # a listed position takes the barcode
+    cat.import_table(["Box", "Box Position", "Name"], [["Freezer box 9", "B2", "listed strain"]])
+    assert cat.put_tube(box["barcode"], "B2", "HAND-4")["action"] == "attached"
+    assert cat.by_barcode("HAND-4")["name"] == "listed strain"
+    # folders
+    cat.create_folder("/-80/Shelf 3")
+    assert "/-80/Shelf 3" in cat.folders() and "/-80" in cat.folders()
+    assert [f["name"] for f in cat.browse("/-80")["folders"]] == ["Shelf 2", "Shelf 3"]
+    with pytest.raises(ValueError, match="still has boxes"):
+        cat.delete_folder("/-80/Shelf 2")
+    cat.rename_folder("/-80", "/Freezer A")
+    assert cat.rack(box["barcode"])["place"] == "/Freezer A/Shelf 2" and "/Freezer A/Shelf 3" in cat.folders()
+    cat.delete_folder("/Freezer A/Shelf 3")
+    assert "/Freezer A/Shelf 3" not in cat.folders()
+    assert box["barcode"] in [r["barcode"] for r in cat.browse("/Freezer A/Shelf 2")["racks"]]
