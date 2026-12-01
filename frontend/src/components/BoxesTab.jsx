@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import WellGrid from "./WellGrid";
 import ImportPanel from "./ImportPanel";
+import { BoxIcon, CloseIcon, EditIcon, FolderIcon, GridIcon, ListIcon, PlusIcon } from "./Icons";
 
 const SIZES = [["8 × 12 (96 tubes)", 8, 12], ["9 × 9 (81 tubes)", 9, 9], ["10 × 10 (100 tubes)", 10, 10], ["5 × 5 (25 tubes)", 5, 5]];
 const join = (path, name) => (path === "/" ? "" : path) + "/" + name;
@@ -40,11 +41,11 @@ export default function BoxesTab({ open, setOpen, act }) {
         </nav>
         <span className="grow" />
         <div className="seg" role="group" aria-label="View">
-          <button className={mode === "icons" ? "on" : ""} title="Icons" onClick={() => setView("icons")}>▦</button>
-          <button className={mode === "list" ? "on" : ""} title="List" onClick={() => setView("list")}>☰</button>
+          <button className={mode === "icons" ? "on" : ""} title="Icons" onClick={() => setView("icons")}><GridIcon size={16} /></button>
+          <button className={mode === "list" ? "on" : ""} title="List" onClick={() => setView("list")}><ListIcon size={16} /></button>
         </div>
         <div className="plus">
-          <button className="primary" title="Add" onClick={() => setMenu(!menu)}>+</button>
+          <button className="primary" title="Add" onClick={() => setMenu(!menu)}><PlusIcon size={18} /></button>
           {menu && (
             <ul className="menu" onClick={() => setMenu(false)}>
               <li onClick={() => setDialog("box")}>New box…</li>
@@ -60,16 +61,16 @@ export default function BoxesTab({ open, setOpen, act }) {
         <ul className="tiles">
           {dir?.folders.map((f) => (
             <li key={f.name} className={over === join(path, f.name) ? "over" : ""} onClick={() => setPath(join(path, f.name))} {...target(join(path, f.name))}>
-              <span className="ico">📁</span><b>{f.name}</b><small>{f.racks} box{f.racks === 1 ? "" : "es"}</small>
+              <span className="ico"><FolderIcon size={32} /></span><b>{f.name}</b><small>{f.racks} box{f.racks === 1 ? "" : "es"}</small>
               <span className="acts" onClick={(e) => e.stopPropagation()}>
-                <button title="Rename" onClick={() => renameFolder(f)}>✎</button>
-                <button title="Delete (if empty)" onClick={() => deleteFolder(f)}>✕</button>
+                <button title="Rename" onClick={() => renameFolder(f)}><EditIcon size={14} /></button>
+                <button title="Delete (if empty)" onClick={() => deleteFolder(f)}><CloseIcon size={14} /></button>
               </span>
             </li>
           ))}
           {dir?.racks.map((r) => (
             <li key={r.barcode} draggable onDragStart={(e) => e.dataTransfer.setData("text/box", r.barcode)} onClick={() => setOpen({ code: r.barcode })}>
-              <span className="ico">🧊</span><b>{r.name || r.barcode}</b><small>{r.rows}×{r.cols} · {r.stocks} positions · {kind(r)}</small>
+              <span className="ico"><BoxIcon size={32} /></span><b>{r.name || r.barcode}</b><small>{r.rows}×{r.cols} · {r.stocks} positions · {kind(r)}</small>
             </li>
           ))}
         </ul>
@@ -79,13 +80,13 @@ export default function BoxesTab({ open, setOpen, act }) {
           <tbody>
             {dir?.folders.map((f) => (
               <tr key={f.name} className={over === join(path, f.name) ? "over" : ""} onClick={() => setPath(join(path, f.name))} {...target(join(path, f.name))}>
-                <td>📁 <b>{f.name}</b></td><td>folder</td><td>{f.racks} box{f.racks === 1 ? "" : "es"}</td><td></td>
-                <td className="acts" onClick={(e) => e.stopPropagation()}><button title="Rename" onClick={() => renameFolder(f)}>✎</button><button title="Delete (if empty)" onClick={() => deleteFolder(f)}>✕</button></td>
+                <td><FolderIcon size={16} /> <b>{f.name}</b></td><td>folder</td><td>{f.racks} box{f.racks === 1 ? "" : "es"}</td><td></td>
+                <td className="acts" onClick={(e) => e.stopPropagation()}><button title="Rename" onClick={() => renameFolder(f)}><EditIcon size={14} /></button><button title="Delete (if empty)" onClick={() => deleteFolder(f)}><CloseIcon size={14} /></button></td>
               </tr>
             ))}
             {dir?.racks.map((r) => (
               <tr key={r.barcode} draggable onDragStart={(e) => e.dataTransfer.setData("text/box", r.barcode)} onClick={() => setOpen({ code: r.barcode })}>
-                <td>🧊 <b>{r.name || r.barcode}</b></td><td>{r.rows}×{r.cols}</td><td>{r.stocks}</td><td>{r.barcode.startsWith("~") ? "not yet" : r.scanned}</td><td></td>
+                <td><BoxIcon size={16} /> <b>{r.name || r.barcode}</b></td><td>{r.rows}×{r.cols}</td><td>{r.stocks}</td><td>{r.barcode.startsWith("~") ? "not yet" : r.scanned}</td><td></td>
               </tr>
             ))}
           </tbody>

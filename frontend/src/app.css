@@ -101,3 +101,5 @@ aside li.sel { border-color:var(--accent); } aside small { color:var(--muted); }
 .sheet td.mono { max-width:9ch; }
 .list tr.cur { background:var(--card); }
 .chip.scanning { background:var(--manual); } .pager { align-items:center; margin-top:10px; } .list th.click { cursor:pointer; user-select:none; }
+.icon { vertical-align:-3px; flex:none; } .tiles .ico { display:block; color:var(--accent); line-height:0; margin-bottom:4px; }
+.list td .icon { color:var(--accent); margin-right:4px; } .seg button, .plus > button, .acts button { display:inline-flex; align-items:center; justify-content:center; }

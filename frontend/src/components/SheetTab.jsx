@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../api";
+import { CloseIcon } from "./Icons";
 
 // Spreadsheet-style view of every stock: click a cell to edit, click a header to sort, type under a header to filter.
 // Column order is the lab's: Box, Position, Tube, Organism, Strain, Notes, Media, Date, then any other column an import brought.
@@ -111,7 +112,7 @@ export default function SheetTab({ act, onOpenBox }) {
                 })}
                 <td className="nowrap">
                   {s.rack && <button className="link" title="Open this box" onClick={() => onOpenBox(s.rack, s.well)}>open</button>}
-                  <button className="link" title="Delete" onClick={() => remove(s)}>✕</button>
+                  <button className="link" title="Delete" onClick={() => remove(s)}><CloseIcon size={14} /></button>
                 </td>
               </tr>
             ))}
