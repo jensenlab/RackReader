@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { api, url } from "../api";
 
-const TEMPLATE = "Box,Box Position,Name,Organism,Media,Date Stored\nBox 05,A1,E. coli K-12,Escherichia coli,LB,2026-01-15\nBox 05,B1,B. subtilis 168,Bacillus subtilis,LB,2026-01-15\n";
+const TEMPLATE = "Box,Box Position,Organism,Strain,Notes,Media,Date\nBox 05,A1,Escherichia coli,K-12,kanR,LB,2026-01-15\nBox 05,B1,Bacillus subtilis,168,,LB,2026-01-15\n";
 
 // Upload a spreadsheet describing what is in a box (or several): drop a file, check it, create the boxes.
 export default function ImportPanel({ act, box: initialBox = "", onDone, compact = false }) {
@@ -29,7 +29,7 @@ export default function ImportPanel({ act, box: initialBox = "", onDone, compact
         <input ref={ref} type="file" hidden accept=".xlsx,.xlsm,.csv,.tsv,.txt" onChange={(e) => pick(e.target.files[0])} />
         {file ? <b>{file.name}</b> : <span>Drop an .xlsx or .csv here, or click to choose</span>}
       </label>
-      <p className="muted small">One row per position: <b>Box</b>, <b>Box Position</b> (A1…H12) and <b>Name</b>; any other column (organism, media, date…) is kept and searchable.
+      <p className="muted small">One row per position: <b>Box</b>, <b>Box Position</b> (A1…H12) and the tube’s <b>Organism</b>, <b>Strain</b>, <b>Notes</b>, <b>Media</b> and <b>Date</b>; any other column is kept and searchable.
         A plate map (rows A–H, columns 1–12) also works. <a download="box-template.csv" href={"data:text/csv;charset=utf-8," + encodeURIComponent(TEMPLATE)}>Download a template</a></p>
       <label>Box name <small>(needed for a plate map)</small>
         <input value={box} onChange={(e) => setBox(e.target.value)} onBlur={() => file && check(file, sheet)} placeholder="Box 05" />

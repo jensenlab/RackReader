@@ -70,5 +70,6 @@ export const url = {
   image: (id, overlay) => `${BASE}/api/scans/${id}/image?overlay=${overlay}`,
   well: (id, well, v) => `${BASE}/api/scans/${id}/wells/${well}/image?v=${v}`,
   csv: (id) => `${BASE}/api/scans/${id}/export.csv`,
+  inventoryCsv: () => `${BASE}/api/catalog/export.csv`,
   json: (id) => `${BASE}/api/scans/${id}/export.json`,
 };
