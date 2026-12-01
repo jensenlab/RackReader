@@ -34,7 +34,7 @@ ALIASES = {
     "rack_name": ("rack_name", "box id", "box_id", "box", "box name", "box_name"),
     "well": ("well", "position", "box position", "box_position"),
     "name": ("name", "culture id", "culture_id", "sample"),
-    "description": ("description", "desc"),
+    "description": ("description", "desc", "notes", "note"),
     "place": ("place", "location", "box location"),
 }
 JUNK_HEADERS = re.compile(r"^(label\d*|column\d+|unnamed.*)$", re.I)
@@ -152,6 +152,9 @@ class Catalog:
         d = dict(r)
         d["attributes"] = json.loads(d["attributes"] or "{}")
         d["planned"] = bool(d.get("rack")) and not d.get("barcode")
+        low = {k.lower(): v for k, v in d["attributes"].items()}
+        # what to call a tube in lists and hovers: the old Name column if one was filled in, else organism + strain
+        d["label"] = d["name"] or " ".join(x for x in (low.get("organism", ""), low.get("strain", "") or low.get("strain id", "")) if x) or next((v for v in d["attributes"].values() if v), "")
         return d
 
     _SELECT = """SELECT s.*, r.name AS rack_name, r.place AS rack_place FROM stocks s LEFT JOIN racks r ON r.barcode = s.rack"""
@@ -338,7 +341,8 @@ class Catalog:
             return {}
         with self._conn() as c:
             q = ",".join("?" * len(codes))
-            return {r["barcode"]: r["name"] for r in c.execute(f"SELECT barcode, name FROM stocks WHERE barcode IN ({q}) AND name != ''", codes)}
+            found = (self._stock(r) for r in c.execute(self._SELECT + f" WHERE s.barcode IN ({q})", codes))
+            return {t["barcode"]: t["label"] for t in found if t["label"]}
 
     def search(self, q="", limit=100) -> dict:
         """Every word must appear in the barcode, name, description, box name or any other column."""
@@ -362,7 +366,7 @@ class Catalog:
     # ---- racks
     def diff_rack(self, rack: str, wells: dict) -> dict:
         """What confirming a scan of ``rack`` would change (``wells`` = {well: tube code}); nothing is written."""
-        label = lambda s: s["name"] or next(iter(s["attributes"].values()), "") if s else ""
+        label = lambda s: s["label"] if s else ""
         out = {"moved_within": [], "moved_in": [], "returned": [], "attached": [], "new": [], "removed": [], "unchanged": 0}
         with self._conn() as c:
             by_code = {s["barcode"]: s for s in map(self._stock, c.execute(self._SELECT + " WHERE s.barcode IS NOT NULL"))}

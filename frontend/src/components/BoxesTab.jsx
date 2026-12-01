@@ -174,7 +174,7 @@ function BoxView({ code, focus, onBack, act, onChanged }) {
         <div className="wells" style={{ aspectRatio: (box.cols + 1) / (box.rows + 1), maxWidth: `calc((100dvh - 250px) * ${(box.cols + 1) / (box.rows + 1)})` }}>
           <WellGrid letters={box.rows} numbers={box.cols} sel={sel} onSelect={setSel} cell={(well) => {
             const s = at[well];
-            return { cls: s ? (s.barcode ? "ok" : "suspect") : "empty", title: s ? s.name || s.barcode : "empty", text: s ? (s.name || s.barcode || "").slice(0, 6) : "·" };
+            return { cls: s ? (s.barcode ? "ok" : "suspect") : "empty", title: s ? s.label || s.barcode : "empty", text: s ? (s.label || s.barcode || "").slice(0, 6) : "·" };
           }} />
         </div>
         <div className="side">
@@ -198,12 +198,12 @@ function StockPanel({ stock, act, onSaved }) {
   const [desc, setDesc] = useState(stock.description);
   const [attrs, setAttrs] = useState(stock.attributes);
   const dirty = name !== stock.name || desc !== stock.description || JSON.stringify(attrs) !== JSON.stringify(stock.attributes);
-  const remove = () => confirm(`Remove ${stock.name || stock.barcode} from the inventory?`) && act(api.deleteStock(stock.id)).then(onSaved);
+  const remove = () => confirm(`Remove ${stock.label || stock.barcode} from the inventory?`) && act(api.deleteStock(stock.id)).then(onSaved);
   return (
     <div>
       <h3>{stock.well}</h3>
-      <label>Name<input value={name} onChange={(e) => setName(e.target.value)} /></label>
-      <label>Description<textarea rows={2} value={desc} onChange={(e) => setDesc(e.target.value)} /></label>
+      {(stock.name || "") !== "" && <label>Name (old)<input value={name} onChange={(e) => setName(e.target.value)} /></label>}
+      <label>Notes<textarea rows={3} value={desc} onChange={(e) => setDesc(e.target.value)} /></label>
       {Object.entries(attrs).map(([k, v]) => (
         <label key={k}>{k}<input value={v} onChange={(e) => setAttrs({ ...attrs, [k]: e.target.value })} /></label>
       ))}

@@ -2,17 +2,23 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../api";
 
 // Spreadsheet-style view of every stock: click a cell to edit, click a header to sort, type under a header to filter.
-const FIXED = [
-  { key: "name", label: "Name" },
-  { key: "box", label: "Box" },
-  { key: "well", label: "Position", mono: true },
-  { key: "description", label: "Description" },
+// Column order is the lab's: Box, Position, Tube, Organism, Strain, Notes, Media, Date, then any other column an import brought.
+// Organism, Strain, Media and Date are free-form columns (attributes); Notes is the description. The old Name column is not shown.
+const LEAD = [
+  { key: "box", label: "Box", w: "9%" },
+  { key: "well", label: "Position", mono: true, w: "5%" },
+  { key: "barcode", label: "Tube", mono: true, w: "7%", short: true },
 ];
-
+const NAMED = [["Organism", "organism"], ["Strain", "strain"], ["Notes", "description"], ["Media", "media"], ["Date", "date"]];
+// other headings an import may carry for the same column
+const SAME = { organism: ["organism", "species"], strain: ["strain", "strain id", "strain_id"], media: ["media", "growth media", "growth_media"],
+               date: ["date", "date stored", "date_stored", "stored", "date frozen"] };
+const attrKey = (s, want) => Object.keys(s.attributes).find((k) => (SAME[want] || [want]).includes(k.toLowerCase()));
 const cellValue = (s, key) =>
   key === "box" ? (s.rack ? s.rack_name || s.rack : "")
-    : key.startsWith("a:") ? s.attributes[key.slice(2)] ?? ""
+    : key.startsWith("a:") ? s.attributes[attrKey(s, key.slice(2).toLowerCase()) ?? key.slice(2)] ?? ""
     : key === "barcode" ? s.barcode || "" : s[key] ?? "";
+const short = (code) => (code.length > 8 ? "…" + code.slice(-6) : code);
 
 export default function SheetTab({ act, onOpenBox }) {
   const [data, setData] = useState(null);
@@ -25,7 +31,12 @@ export default function SheetTab({ act, onOpenBox }) {
   const load = useCallback(() => act(api.stocks()).then((r) => r && setData(r)), [act]);
   useEffect(() => { load(); }, [load]);
 
-  const cols = useMemo(() => [...FIXED, ...(data?.columns || []).map((c) => ({ key: "a:" + c, label: c })), { key: "barcode", label: "Tube barcode", mono: true }], [data]);
+  const cols = useMemo(() => {
+    const used = new Set(Object.values(SAME).flat());
+    const named = NAMED.map(([label, k]) => k === "description" ? { key: "description", label, wide: true } : { key: "a:" + label, label, wide: label !== "Date" });
+    const rest = (data?.columns || []).filter((c) => !used.has(c.toLowerCase())).map((c) => ({ key: "a:" + c, label: c }));
+    return [...LEAD, ...named.slice(0, 3), ...named.slice(3), ...rest];
+  }, [data]);
   const rows = useMemo(() => {
     if (!data) return [];
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
@@ -47,7 +58,7 @@ export default function SheetTab({ act, onOpenBox }) {
     setEdit(null);
     const s = data.stocks.find((x) => x.id === id);
     if (String(cellValue(s, key)) === text) return;
-    const body = key === "box" ? { box: text } : key.startsWith("a:") ? { attributes: { ...s.attributes, [key.slice(2)]: text } } : { [key]: text };
+    const body = key === "box" ? { box: text } : key.startsWith("a:") ? { attributes: { ...s.attributes, [attrKey(s, key.slice(2).toLowerCase()) ?? key.slice(2)]: text } } : { [key]: text };
     setError("");
     try {
       const res = await api.editStock(id, body);
@@ -56,8 +67,8 @@ export default function SheetTab({ act, onOpenBox }) {
       if (e.message !== "OFFLINE") setError(e.message);
     }
   };
-  const add = () => act(api.addStock({ name: "New stock" })).then((r) => r && load());
-  const remove = (s) => window.confirm(`Delete ${s.name || s.barcode || "this stock"}?`) && act(api.deleteStock(s.id)).then(load);
+  const add = () => act(api.addStock({ name: "" })).then((r) => r && load());
+  const remove = (s) => window.confirm(`Delete ${s.label || s.barcode || "this stock"}?`) && act(api.deleteStock(s.id)).then(load);
 
   return (
     <div>
@@ -76,7 +87,7 @@ export default function SheetTab({ act, onOpenBox }) {
         <table className="table sheet">
           <thead>
             <tr>{cols.map((c) => (
-              <th key={c.key} onClick={() => setSort((s) => ({ key: c.key, dir: s.key === c.key ? -s.dir : 1 }))} className="click">
+              <th key={c.key} style={c.w ? { width: c.w } : undefined} onClick={() => setSort((s) => ({ key: c.key, dir: s.key === c.key ? -s.dir : 1 }))} className="click">
                 {c.label}{sort.key === c.key ? (sort.dir > 0 ? " ▲" : " ▼") : ""}
               </th>
             ))}<th /></tr>
@@ -90,11 +101,11 @@ export default function SheetTab({ act, onOpenBox }) {
                 {cols.map((c) => {
                   const editing = edit && edit.id === s.id && edit.key === c.key;
                   return (
-                    <td key={c.key} className={c.mono ? "mono" : ""} onClick={() => !editing && c.key !== "barcode" && setEdit({ id: s.id, key: c.key, text: String(cellValue(s, c.key)) })}>
+                    <td key={c.key} className={(c.mono ? "mono " : "") + (c.wide ? "wide" : "")} title={String(cellValue(s, c.key))} onClick={() => !editing && c.key !== "barcode" && setEdit({ id: s.id, key: c.key, text: String(cellValue(s, c.key)) })}>
                       {editing
                         ? <input autoFocus value={edit.text} onChange={(e) => setEdit({ ...edit, text: e.target.value })} onBlur={save}
                                  onKeyDown={(e) => { if (e.key === "Enter") save(); if (e.key === "Escape") setEdit(null); }} />
-                        : (cellValue(s, c.key) || (c.key === "barcode" ? <span className="muted">planned</span> : ""))}
+                        : c.key === "barcode" ? (s.barcode ? short(s.barcode) : <span className="muted">planned</span>) : cellValue(s, c.key)}
                     </td>
                   );
                 })}

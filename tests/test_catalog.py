@@ -187,3 +187,13 @@ def test_boxes_folders_and_tubes_without_a_scan(cat):
     cat.delete_folder("/Freezer A/Shelf 3")
     assert "/Freezer A/Shelf 3" not in cat.folders()
     assert box["barcode"] in [r["barcode"] for r in cat.browse("/Freezer A/Shelf 2")["racks"]]
+
+
+def test_label_prefers_name_then_organism_and_strain(cat):
+    t = cat.create(attributes={"Organism": "E. coli", "Strain": "MG1655"}, barcode="LBL-1")
+    assert t["label"] == "E. coli MG1655" and cat.names(["LBL-1"]) == {"LBL-1": "E. coli MG1655"}
+    named = cat.create(name="old name", attributes={"Organism": "x"}, barcode="LBL-2")
+    assert named["label"] == "old name"
+    cat.import_table(["Box", "Box Position", "Organism", "Notes"], [["Notes box", "A1", "B. subtilis", "kanR"]])
+    got = [s for s in cat.all() if s["rack_name"] == "Notes box"][0]
+    assert got["description"] == "kanR" and got["label"] == "B. subtilis"
