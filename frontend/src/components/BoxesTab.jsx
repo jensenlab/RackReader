@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import WellGrid from "./WellGrid";
 import ImportPanel from "./ImportPanel";
-import { BoxIcon, CloseIcon, EditIcon, FolderIcon, GridIcon, ListIcon, PlusIcon } from "./Icons";
+import { BoxIcon, FolderIcon, GridIcon, ListIcon, PlusIcon } from "./Icons";
 
 const SIZES = [["8 × 12 (96 tubes)", 8, 12], ["9 × 9 (81 tubes)", 9, 9], ["10 × 10 (100 tubes)", 10, 10], ["5 × 5 (25 tubes)", 5, 5]];
 const join = (path, name) => (path === "/" ? "" : path) + "/" + name;
@@ -12,26 +12,101 @@ export default function BoxesTab({ open, setOpen, act }) {
   const [dir, setDir] = useState(null);
   const [mode, setMode] = useState(() => localStorage.getItem("rr-boxview") || "icons");
   const [menu, setMenu] = useState(false);
-  const [dialog, setDialog] = useState(null); // "box" | "folder" | "import"
+  const [dialog, setDialog] = useState(null); // "box" | "import"
   const [over, setOver] = useState("");
+  const [sel, setSel] = useState("");          // "f:name" for a folder, "r:barcode" for a box
+  const [renaming, setRenaming] = useState(""); // the key being renamed in place
+  const [text, setText] = useState("");
+  const [ctx, setCtx] = useState(null);         // right-click menu {x, y, key}
+  const slow = useRef();
   const load = useCallback(() => act(api.browse(path)).then((d) => d && setDir(d)), [path, act]);
   useEffect(() => { load(); }, [load, open]);
+  useEffect(() => { setSel(""); setRenaming(""); }, [path]);
+  useEffect(() => {
+    if (!ctx) return;
+    const off = () => setCtx(null);
+    window.addEventListener("click", off); window.addEventListener("keydown", off);
+    return () => { window.removeEventListener("click", off); window.removeEventListener("keydown", off); };
+  }, [ctx]);
   const setView = (m) => { setMode(m); localStorage.setItem("rr-boxview", m); };
 
   const segs = path.split("/").filter(Boolean);
   if (open) return <BoxView code={open.code} focus={open.well} onBack={(p) => { setPath(p || "/"); setOpen(null); }} act={act} onChanged={load} />;
 
+  const items = [...(dir?.folders || []).map((f) => ({ key: "f:" + f.name, kind: "f", f })), ...(dir?.racks || []).map((r) => ({ key: "r:" + r.barcode, kind: "r", r }))];
+  const itemOf = (key) => items.find((i) => i.key === key);
+  const nameOf = (i) => (i.kind === "f" ? i.f.name : i.r.name || i.r.barcode);
+  const openItem = (i) => (i.kind === "f" ? setPath(join(path, i.f.name)) : setOpen({ code: i.r.barcode }));
+
+  const startRename = (key) => { const i = itemOf(key); if (i) { setSel(key); setText(nameOf(i)); setRenaming(key); } };
+  const commit = () => {
+    const key = renaming, i = itemOf(key), n = text.trim();
+    setRenaming("");
+    if (!i || !n || n === nameOf(i)) return;
+    if (i.kind === "f") act(api.renameFolder(join(path, i.f.name), join(path, n))).then((r) => { if (r) { setSel("f:" + n); load(); } });
+    else act(api.editBox(i.r.barcode, { name: n })).then(load);
+  };
+  const newFolder = async () => {
+    const taken = new Set((dir?.folders || []).map((f) => f.name.toLowerCase()));
+    let n = "untitled folder", k = 2;
+    while (taken.has(n.toLowerCase())) n = `untitled folder ${k++}`;
+    const r = await act(api.newFolder(join(path, n)));
+    if (!r) return;
+    const d = await act(api.browse(path));
+    if (d) { setDir(d); setSel("f:" + n); setText(n); setRenaming("f:" + n); }
+  };
+  const deleteFolder = (f) => confirm(`Delete the empty folder ${f.name}?`) && act(api.deleteFolder(join(path, f.name))).then(load);
+
   const moveTo = (code, folder) => act(api.editBox(code, { place: folder })).then(load);
   const drop = (folder) => (e) => { e.preventDefault(); setOver(""); const c = e.dataTransfer.getData("text/box"); if (c) moveTo(c, folder); };
   const target = (folder) => ({ onDragOver: (e) => { e.preventDefault(); setOver(folder); }, onDragLeave: () => setOver(""), onDrop: drop(folder) });
-  const renameFolder = (f) => { const n = prompt("Rename folder", f.name); if (n && n !== f.name) act(api.renameFolder(join(path, f.name), join(path, n.trim()))).then(load); };
-  const deleteFolder = (f) => confirm(`Delete the empty folder ${f.name}?`) && act(api.deleteFolder(join(path, f.name))).then(load);
   const kind = (r) => (r.barcode.startsWith("~") ? "listed, not scanned yet" : `${r.scanned} tubes scanned`);
-  const empty = dir && dir.folders.length === 0 && dir.racks.length === 0;
+  const empty = dir && items.length === 0;
+
+  // Finder-style: click selects, a second click on the name (or Enter) renames, double-click opens, arrows move, drag to a folder moves.
+  const click = (i) => (e) => {
+    e.stopPropagation();
+    if (renaming) return;
+    clearTimeout(slow.current);
+    if (sel === i.key && e.target.closest("b")) slow.current = setTimeout(() => startRename(i.key), 450);
+    setSel(i.key);
+  };
+  const props = (i) => ({
+    className: [sel === i.key ? "sel" : "", i.kind === "f" && over === join(path, i.f.name) ? "over" : ""].join(" "),
+    onClick: click(i),
+    onDoubleClick: () => { clearTimeout(slow.current); if (!renaming) openItem(i); },
+    onContextMenu: (e) => { e.preventDefault(); e.stopPropagation(); setSel(i.key); setCtx({ x: e.clientX, y: e.clientY, key: i.key }); },
+    ...(i.kind === "r" ? { draggable: true, onDragStart: (e) => e.dataTransfer.setData("text/box", i.r.barcode) } : target(join(path, i.f.name))),
+  });
+  const label = (i) => renaming === i.key
+    ? <input className="rename" autoFocus value={text} onFocus={(e) => e.target.select()} onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}
+             onChange={(e) => setText(e.target.value)} onBlur={commit}
+             onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter") commit(); if (e.key === "Escape") setRenaming(""); }} />
+    : <b>{nameOf(i)}</b>;
+  const sub = (i) => (i.kind === "f" ? `${i.f.racks} box${i.f.racks === 1 ? "" : "es"}` : `${i.r.rows}×${i.r.cols} · ${i.r.stocks} positions · ${kind(i.r)}`);
+
+  const keys = (e) => {
+    if (renaming) return;
+    const at = items.findIndex((i) => i.key === sel);
+    const meta = e.metaKey || e.ctrlKey;
+    if (["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp"].includes(e.key) && !(meta && (e.key === "ArrowDown" || e.key === "ArrowUp"))) {
+      e.preventDefault();
+      const back = e.key === "ArrowLeft" || e.key === "ArrowUp";
+      const next = items[Math.max(0, Math.min(items.length - 1, at < 0 ? 0 : at + (back ? -1 : 1)))];
+      if (next) setSel(next.key);
+    } else if (e.key === "Enter" && sel) { e.preventDefault(); startRename(sel); }
+    else if (meta && e.key === "ArrowDown" && sel) { e.preventDefault(); openItem(itemOf(sel)); }
+    else if (meta && e.key === "ArrowUp") { e.preventDefault(); setPath("/" + segs.slice(0, -1).join("/")); }
+    else if ((e.key === "Delete" || e.key === "Backspace") && sel.startsWith("f:")) { e.preventDefault(); deleteFolder(itemOf(sel).f); }
+    else if (e.key === "Escape") setSel("");
+  };
+  const menuItems = ctx && (ctx.key
+    ? [["Open", () => openItem(itemOf(ctx.key))], ["Rename", () => startRename(ctx.key)], ...(ctx.key.startsWith("f:") ? [["Delete folder", () => deleteFolder(itemOf(ctx.key).f)]] : [])]
+    : [["New folder", newFolder], ["New box…", () => setDialog("box")], ["Import a spreadsheet…", () => setDialog("import")]]);
 
   return (
-    <div className="boxes">
-      <div className="bar">
+    <div className="boxes" tabIndex={0} onKeyDown={keys} onClick={() => { setSel(""); }} onContextMenu={(e) => { e.preventDefault(); setCtx({ x: e.clientX, y: e.clientY, key: null }); }}>
+      <div className="bar" onClick={(e) => e.stopPropagation()}>
         <nav className="crumbs">
           <button className={over === "/" ? "over" : ""} onClick={() => setPath("/")} {...target("/")}>All boxes</button>
           {segs.map((s, i) => {
@@ -48,8 +123,8 @@ export default function BoxesTab({ open, setOpen, act }) {
           <button className="primary" title="Add" onClick={() => setMenu(!menu)}><PlusIcon size={18} /></button>
           {menu && (
             <ul className="menu" onClick={() => setMenu(false)}>
+              <li onClick={newFolder}>New folder</li>
               <li onClick={() => setDialog("box")}>New box…</li>
-              <li onClick={() => setDialog("folder")}>New folder…</li>
               <li onClick={() => setDialog("import")}>Import a spreadsheet…</li>
             </ul>
           )}
@@ -59,46 +134,38 @@ export default function BoxesTab({ open, setOpen, act }) {
       {empty && <p className="muted">Nothing here yet. Use + to make a box or a folder, or import a spreadsheet of organisms.</p>}
       {mode === "icons" ? (
         <ul className="tiles">
-          {dir?.folders.map((f) => (
-            <li key={f.name} className={over === join(path, f.name) ? "over" : ""} onClick={() => setPath(join(path, f.name))} {...target(join(path, f.name))}>
-              <span className="ico"><FolderIcon size={32} /></span><b>{f.name}</b><small>{f.racks} box{f.racks === 1 ? "" : "es"}</small>
-              <span className="acts" onClick={(e) => e.stopPropagation()}>
-                <button title="Rename" onClick={() => renameFolder(f)}><EditIcon size={14} /></button>
-                <button title="Delete (if empty)" onClick={() => deleteFolder(f)}><CloseIcon size={14} /></button>
-              </span>
-            </li>
-          ))}
-          {dir?.racks.map((r) => (
-            <li key={r.barcode} draggable onDragStart={(e) => e.dataTransfer.setData("text/box", r.barcode)} onClick={() => setOpen({ code: r.barcode })}>
-              <span className="ico"><BoxIcon size={32} /></span><b>{r.name || r.barcode}</b><small>{r.rows}×{r.cols} · {r.stocks} positions · {kind(r)}</small>
+          {items.map((i) => (
+            <li key={i.key} {...props(i)}>
+              <span className="ico">{i.kind === "f" ? <FolderIcon size={32} /> : <BoxIcon size={32} />}</span>{label(i)}<small>{sub(i)}</small>
             </li>
           ))}
         </ul>
       ) : (
         <table className="list">
-          <thead><tr><th>Name</th><th>Size</th><th>Positions</th><th>Scanned</th><th></th></tr></thead>
+          <thead><tr><th>Name</th><th>Size</th><th>Positions</th><th>Scanned</th></tr></thead>
           <tbody>
-            {dir?.folders.map((f) => (
-              <tr key={f.name} className={over === join(path, f.name) ? "over" : ""} onClick={() => setPath(join(path, f.name))} {...target(join(path, f.name))}>
-                <td><FolderIcon size={16} /> <b>{f.name}</b></td><td>folder</td><td>{f.racks} box{f.racks === 1 ? "" : "es"}</td><td></td>
-                <td className="acts" onClick={(e) => e.stopPropagation()}><button title="Rename" onClick={() => renameFolder(f)}><EditIcon size={14} /></button><button title="Delete (if empty)" onClick={() => deleteFolder(f)}><CloseIcon size={14} /></button></td>
-              </tr>
-            ))}
-            {dir?.racks.map((r) => (
-              <tr key={r.barcode} draggable onDragStart={(e) => e.dataTransfer.setData("text/box", r.barcode)} onClick={() => setOpen({ code: r.barcode })}>
-                <td><BoxIcon size={16} /> <b>{r.name || r.barcode}</b></td><td>{r.rows}×{r.cols}</td><td>{r.stocks}</td><td>{r.barcode.startsWith("~") ? "not yet" : r.scanned}</td><td></td>
+            {items.map((i) => (
+              <tr key={i.key} {...props(i)}>
+                <td>{i.kind === "f" ? <FolderIcon size={16} /> : <BoxIcon size={16} />} {label(i)}</td>
+                <td>{i.kind === "f" ? "folder" : `${i.r.rows}×${i.r.cols}`}</td>
+                <td>{i.kind === "f" ? `${i.f.racks} box${i.f.racks === 1 ? "" : "es"}` : i.r.stocks}</td>
+                <td>{i.kind === "r" ? (i.r.barcode.startsWith("~") ? "not yet" : i.r.scanned) : ""}</td>
               </tr>
             ))}
           </tbody>
         </table>
       )}
 
+      {ctx && (
+        <ul className="menu ctx" style={{ position: "fixed", left: ctx.x, top: ctx.y }} onClick={(e) => e.stopPropagation()}>
+          {menuItems.map(([l, f]) => <li key={l} onClick={() => { setCtx(null); f(); }}>{l}</li>)}
+        </ul>
+      )}
       {dialog && (
         <div className="modal" onClick={() => setDialog(null)}>
           <div className="modalbox" onClick={(e) => e.stopPropagation()}>
             {dialog === "import" && <ImportPanel act={act} compact onDone={() => { setDialog(null); load(); }} />}
             {dialog === "box" && <NewBox place={path} act={act} onDone={(b) => { setDialog(null); load(); b && setOpen({ code: b.barcode }); }} />}
-            {dialog === "folder" && <NewFolder path={path} act={act} onDone={() => { setDialog(null); load(); }} />}
             <button onClick={() => setDialog(null)}>Close</button>
           </div>
         </div>
@@ -120,18 +187,6 @@ function NewBox({ place, act, onDone }) {
       <label>Folder<input value={where} placeholder="/Freezer 2/Shelf 3 (optional)" onChange={(e) => setWhere(e.target.value)} /></label>
       <p className="muted small">An empty box. Fill it by scanning a rack, importing a list, or typing or hand-scanning tube barcodes into positions.</p>
       <button className="primary" disabled={!name.trim()} onClick={make}>Create box</button>
-    </div>
-  );
-}
-
-function NewFolder({ path, act, onDone }) {
-  const [name, setName] = useState("");
-  const make = () => act(api.newFolder(join(path, name.trim()))).then((r) => r && onDone());
-  return (
-    <div>
-      <h3>New folder{path !== "/" && <small className="muted"> in {path}</small>}</h3>
-      <label>Name (a freezer or a shelf)<input autoFocus value={name} placeholder="e.g. -80 Freezer A" onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && name.trim() && make()} /></label>
-      <button className="primary" disabled={!name.trim()} onClick={make}>Create folder</button>
     </div>
   );
 }

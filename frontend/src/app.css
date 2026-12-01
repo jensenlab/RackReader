@@ -103,3 +103,6 @@ aside li.sel { border-color:var(--accent); } aside small { color:var(--muted); }
 .chip.scanning { background:var(--manual); } .pager { align-items:center; margin-top:10px; } .list th.click { cursor:pointer; user-select:none; }
 .icon { vertical-align:-3px; flex:none; } .tiles .ico { display:block; color:var(--accent); line-height:0; margin-bottom:4px; }
 .list td .icon { color:var(--accent); margin-right:4px; } .seg button, .plus > button, .acts button { display:inline-flex; align-items:center; justify-content:center; }
+.boxes { outline:none; min-height:60vh; } .tiles li, .list tbody tr { user-select:none; }
+.tiles li.sel { background:var(--accent-soft, #2d4a8a55); border-color:var(--accent); } .list tbody tr.sel { background:var(--accent-soft, #2d4a8a55); }
+.rename { font:inherit; font-weight:600; width:100%; padding:1px 4px; } .menu.ctx { z-index:20; }
