@@ -24,3 +24,9 @@ dist-ssr
 *.sw?
 
 venv
+# local scan output and tooling
+scans/
+.venv/
+venv/
+__pycache__/
+data/

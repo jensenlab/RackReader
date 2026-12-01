@@ -1,17 +1,72 @@
-import { BrowserRouter, Route, Routes } from "react-router-dom";
-import styles from "./styles/App.module.css";
-import HomePage from "./pages/HomePage";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { api } from "./api";
+import ScanList from "./components/ScanList";
+import RackView from "./components/RackView";
 
-function App() {
+const BUSY = new Set(["scanning", "processing"]);
+
+export default function App() {
+  const [scanner, setScanner] = useState(null);
+  const [scans, setScans] = useState([]);
+  const [current, setCurrent] = useState(null);
+  const [dpi, setDpi] = useState(300);
+  const [error, setError] = useState("");
+  const fileRef = useRef();
+
+  const refreshList = useCallback(() => api.scans().then(setScans).catch((e) => setError(e.message)), []);
+  const open = useCallback((id) => api.scan(id).then(setCurrent).catch((e) => setError(e.message)), []);
+
+  useEffect(() => {
+    api.config().then((c) => setDpi(c.dpi)).catch(() => {});
+    refreshList();
+  }, [refreshList]);
+
+  // poll the scanner and any scan that is still working
+  useEffect(() => {
+    const tick = () => {
+      api.scanner().then(setScanner).catch(() => setScanner({ ready: false, kind: "offline", detail: "cannot reach the RackReader server" }));
+      if (current && BUSY.has(current.state)) open(current.id).then(refreshList);
+    };
+    tick();
+    const t = setInterval(tick, 2500);
+    return () => clearInterval(t);
+  }, [current, open, refreshList]);
+
+  const act = (p) => p.then((r) => { setError(""); return r; }).catch((e) => setError(e.message));
+  const startScan = () => act(api.startScan(dpi).then((r) => { open(r.id); refreshList(); }));
+  const upload = (e) => {
+    const f = e.target.files[0];
+    e.target.value = "";
+    if (f) act(api.upload(f, dpi).then((r) => { open(r.id); refreshList(); }));
+  };
+
+  const busy = (current && BUSY.has(current.state)) || scanner?.kind === "scanning";
   return (
-    <div className={styles.container}>
-      <BrowserRouter>
-        <Routes>
-          <Route path="/" element={<HomePage />} />
-        </Routes>
-      </BrowserRouter>
+    <div className="app">
+      <header>
+        <h1>RackReader</h1>
+        <span className={`pill ${scanner?.ready ? "good" : "bad"}`} title={scanner?.detail}>
+          {scanner ? (scanner.ready ? `Scanner ready: ${scanner.name}` : `Scanner: ${scanner.kind}`) : "Checking scanner…"}
+        </span>
+        <span className="grow" />
+        <label>DPI
+          <select value={dpi} onChange={(e) => setDpi(+e.target.value)}>
+            {[200, 300, 600].map((d) => <option key={d}>{d}</option>)}
+          </select>
+        </label>
+        <button className="primary" disabled={busy || !scanner?.ready} onClick={startScan}>Scan rack</button>
+        <button disabled={busy} onClick={() => fileRef.current.click()}>Open image…</button>
+        <input ref={fileRef} type="file" accept="image/*" hidden onChange={upload} />
+      </header>
+      {scanner && !scanner.ready && scanner.detail && <div className="notice">{scanner.detail}</div>}
+      {error && <div className="notice err" onClick={() => setError("")}>{error}</div>}
+      <main>
+        <ScanList scans={scans} currentId={current?.id} onOpen={open} />
+        <section>
+          {current ? <RackView scan={current} onChange={(s) => { setCurrent(s); refreshList(); }} act={act} />
+                   : <p className="muted">Scan a rack, open an image, or pick a saved rack.</p>}
+        </section>
+      </main>
     </div>
   );
 }
-
-export default App;

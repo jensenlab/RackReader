@@ -1,0 +1,71 @@
+"""Decode one Data Matrix from a small crop, trying progressively heavier preprocessing."""
+import re
+from dataclasses import dataclass
+import cv2
+import numpy as np
+from pylibdmtx.pylibdmtx import decode as dmtx_decode
+
+
+@dataclass(frozen=True)
+class Decoded:
+    text: str
+    variant: str
+    attempts: int
+    valid: bool  # text matched an expected code pattern; False means a suspect read for review
+    tube_type: str = ""
+
+
+def _clahe(img):
+    return cv2.createCLAHE(clipLimit=3.0, tileGridSize=(3, 3)).apply(img)
+
+
+def _adaptive(img):
+    blur = cv2.GaussianBlur(img, (3, 3), 0)
+    return cv2.adaptiveThreshold(blur, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY, 25, -4)
+
+
+def _up(img, f=2):
+    return cv2.resize(img, None, fx=f, fy=f, interpolation=cv2.INTER_CUBIC)
+
+
+# (name, preprocess, scale applied to symbol-size limits)
+VARIANTS = (
+    ("raw", lambda i: i, 1),
+    ("clahe", _clahe, 1),
+    ("clahe_x2", lambda i: _up(_clahe(i)), 2),
+    ("inverted", lambda i: 255 - _clahe(i), 1),
+    ("adaptive", _adaptive, 1),
+    ("raw_x2", lambda i: _up(i), 2),
+    ("blur_adaptive_x2", lambda i: cv2.adaptiveThreshold(cv2.GaussianBlur(_up(i), (0, 0), 1.5), 255,
+                                                         cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY, 31, -3), 2),
+    ("gamma", lambda i: cv2.LUT(i, (255 * (np.arange(256) / 255.0) ** 0.6).astype(np.uint8)), 1),
+)
+
+
+def decode_well(crop: np.ndarray, pitch: float, patterns=(),
+                timeout_ms: int = 600) -> "Decoded | None":
+    """Try each preprocessing variant until one yields a symbol matching one of ``patterns``
+    (a sequence of ``(tube_type, compiled regex)``; empty accepts anything).
+
+    ``pitch`` is the well pitch in pixels of ``crop``; it bounds the symbol size so libdmtx doesn't
+    search impossible sizes. A read that matches no pattern is remembered and returned
+    (``valid=False``) only if no later variant produces a matching read.
+    """
+    lo, hi = int(0.22 * pitch), int(0.95 * pitch)
+    suspect = None
+    for n, (name, prep, scale) in enumerate(VARIANTS, 1):
+        img = prep(crop)
+        r = dmtx_decode(img, max_count=1, timeout=timeout_ms, min_edge=lo * scale, max_edge=hi * scale)
+        if not (r and r[0].data):
+            continue
+        try:
+            text = r[0].data.decode("ascii")
+        except UnicodeDecodeError:
+            continue
+        if not patterns:
+            return Decoded(text, name, n, True)
+        for tube_type, rx in patterns:
+            if rx.fullmatch(text):
+                return Decoded(text, name, n, True, tube_type)
+        suspect = suspect or Decoded(text, name, n, False)
+    return suspect

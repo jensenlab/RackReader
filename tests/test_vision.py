@@ -1,0 +1,88 @@
+"""Checks against the scans in testImages/. There is no ground truth for them, so the tests assert
+properties that must hold if the reader is right: expected structure, and agreement between
+independent reads of the same rack (other orientation, other resolution)."""
+import os
+from pathlib import Path
+
+import cv2
+import numpy as np
+import pytest
+
+pytest.importorskip("pylibdmtx.pylibdmtx", reason="needs libdmtx (brew install libdmtx / apt install libdmtx0b)")
+from rackreader.vision import read_rack  # noqa: E402
+
+IMAGES = Path(__file__).resolve().parent.parent / "testImages"
+
+
+def gray(name):
+    g = cv2.imread(str(IMAGES / name), cv2.IMREAD_GRAYSCALE)
+    assert g is not None, name
+    return g
+
+
+def codes(scan):
+    return {w.well: w.code for w in scan.wells if w.code}
+
+
+@pytest.fixture(scope="module")
+def thermo():
+    return read_rack(gray("thermo_rack_300dpi.png"), 300)
+
+
+@pytest.fixture(scope="module")
+def altemis_a():
+    return read_rack(gray("Image0004.png"), 300)
+
+
+@pytest.fixture(scope="module")
+def altemis_b():
+    return read_rack(gray("Image0005.png"), 300)
+
+
+def test_thermo_structure(thermo):
+    assert len(thermo.wells) == 96
+    assert thermo.box_code == "TS02021580"
+    assert thermo.orientation == "normal"
+    assert thermo.lattice["quality"] > 2
+    assert thermo.counts().get("ok", 0) >= 94
+    assert thermo.counts().get("suspect", 0) == 0  # a read that fails the code pattern is never silently ok
+    assert all(len(c) == 10 and c.isdigit() for c in codes(thermo).values())
+    assert not any("duplicate" in w.flags for w in thermo.wells)
+
+
+def test_altemis_same_rack_both_orientations(altemis_a, altemis_b):
+    assert altemis_a.box_code == altemis_b.box_code == "ALT00044386"
+    assert {altemis_a.orientation, altemis_b.orientation} == {"normal", "rotated_180"}
+    a, b = codes(altemis_a), codes(altemis_b)
+    both = set(a) & set(b)
+    assert len(both) >= 94
+    assert all(a[k] == b[k] for k in both), "same well name must hold the same code in either orientation"
+
+
+def test_resolution_independent(thermo):
+    g = gray("thermo_rack_300dpi.png")
+    up = cv2.resize(g, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)  # as if scanned at 600 dpi
+    scan = read_rack(up, 600)
+    a, b = codes(thermo), codes(scan)
+    assert len(set(a) & set(b)) >= 93
+    assert all(a[k] == b[k] for k in set(a) & set(b))
+    assert scan.box_code == thermo.box_code
+
+
+def test_shifted_rack_is_still_found(thermo):
+    """The holder is only taped down: a rack that lands a few mm off must still read the same."""
+    g = gray("thermo_rack_300dpi.png")
+    M = np.float32([[1, 0, 24], [0, 1, -18]])
+    shifted = cv2.warpAffine(g, M, (g.shape[1], g.shape[0]), borderValue=int(np.median(g)))
+    scan = read_rack(shifted, 300)
+    a, b = codes(thermo), codes(scan)
+    assert len(b) >= 93 and all(a[k] == b[k] for k in set(a) & set(b))
+
+
+def test_removed_tube_is_empty_not_unreadable(thermo):
+    g = gray("thermo_rack_300dpi.png").copy()
+    w = next(w for w in thermo.wells if w.well == "C5")
+    cv2.circle(g, (int(w.center[0]), int(w.center[1])), int(0.42 * thermo.lattice["pitch"]), 10, -1)
+    scan = read_rack(g, 300)
+    assert {w.well: w.status for w in scan.wells}["C5"] == "empty"
+    assert scan.counts().get("ok", 0) >= 93
