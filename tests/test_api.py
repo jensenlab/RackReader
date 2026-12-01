@@ -63,3 +63,26 @@ def test_cors_for_pages_site(client):
     assert r.headers["access-control-allow-origin"] == "https://jensenlab.github.io"
     assert r.headers["access-control-allow-private-network"] == "true"
     assert "access-control-allow-origin" not in client.options("/api/scanner", headers={"Origin": "https://evil.example", "Access-Control-Request-Method": "GET"}).headers
+
+
+def test_catalog_flow_through_the_api(client, scan_id):
+    csv = b"Box Barcode,Box ID,Box Position,Scan Barcode,Culture ID\nZZ1,Box 99,A1,,my strain\n"
+    r = client.post("/api/catalog/import", files={"file": ("s.csv", csv)}, data={})
+    assert r.status_code == 200 and r.json()["added"] == 1
+    assert client.post("/api/catalog/import?dry_run=true", files={"file": ("s.csv", csv)}).json()["updated"] == 1
+    assert client.post("/api/catalog/import", files={"file": ("s.csv", b"x")}).status_code == 400
+    assert client.get("/api/catalog/search?q=strain").json()["hits"][0]["rack_name"] == "Box 99"
+    assert client.put("/api/catalog/racks/ZZ1", json={"place": "/Freezer 1"}).json()["place"] == "/Freezer 1"
+    assert client.get("/api/catalog/browse?path=/Freezer 1").json()["racks"][0]["barcode"] == "ZZ1"
+    # the earlier test confirmed scan_id: its rack and tubes are now in the catalog
+    box = client.get(f"/api/scans/{scan_id}").json()["rack"]["box_code"]
+    assert client.get(f"/api/catalog/racks/{box}").json()["stocks"]
+    assert client.get("/api/catalog/export.csv").text.startswith("rack_barcode,rack_name")
+    assert client.get("/api/catalog/lookup?barcode=nope").status_code == 404
+
+
+def test_integration_settings_never_return_the_token(client):
+    assert client.put("/api/integration", json={"url": "http://x:1", "token": "secret"}).json() == {"url": "http://x:1", "has_token": True, "configured": True}
+    assert "secret" not in client.get("/api/integration").text
+    assert client.put("/api/integration", json={"url": "http://x:2"}).json()["has_token"]   # token kept when omitted
+    assert client.post("/api/integration/test").status_code == 502

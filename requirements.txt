@@ -3,6 +3,7 @@ opencv-python-headless
 pylibdmtx
 setuptools<80  # pylibdmtx imports distutils
 fastapi
+openpyxl  # reading .xlsx stock lists
 uvicorn[standard]
 python-multipart
 httpx  # tests

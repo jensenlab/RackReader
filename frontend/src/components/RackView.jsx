@@ -1,15 +1,17 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api, url } from "../api";
 import WellPanel from "./WellPanel";
 
 const LETTERS = "ABCDEFGH";
 
-export default function RackView({ scan, onChange, act }) {
+export default function RackView({ scan, onChange, act, onOpenBox }) {
   const [sel, setSel] = useState("A1");
   const [overlay, setOverlay] = useState(false);
   const [expected, setExpected] = useState("");
   const [user, setUser] = useState(() => localStorage.getItem("rr-user") || "");
   const [inv, setInv] = useState(null);
+  const [invConfigured, setInvConfigured] = useState(false);
+  useEffect(() => { api.integration().then((c) => setInvConfigured(c.configured)).catch(() => {}); }, []);
 
   if (scan.state === "failed") return <div className="notice err">Scan failed: {scan.error}</div>;
   if (!scan.rack) return <p className="muted">{scan.state === "scanning" ? "Scanning… the flatbed takes about a minute." : "Reading barcodes…"}</p>;
@@ -52,7 +54,7 @@ export default function RackView({ scan, onChange, act }) {
                     const v = verdict[`${L}${j + 1}`]?.result;
                     return (
                       <td key={j} className={`${w.status} ${v ? "v-" + v : ""} ${sel === w.well ? "pick" : ""} ${w.flags.includes("duplicate") ? "dup" : ""}`}
-                          onClick={() => setSel(w.well)} title={`${w.well}: ${w.code || w.status}`}>
+                          onClick={() => setSel(w.well)} title={`${w.well}: ${scan.names?.[w.code] || w.code || w.status}`}>
                         {w.code ? w.code.slice(-4) : w.status === "empty" ? "·" : "?"}
                       </td>
                     );
@@ -69,7 +71,7 @@ export default function RackView({ scan, onChange, act }) {
         </div>
 
         <div className="side">
-          {well && <WellPanel scan={scan} well={well} verdict={verdict[well.well]} locked={locked}
+          {well && <WellPanel scan={scan} name={scan.names?.[well.code]} well={well} verdict={verdict[well.well]} locked={locked}
                               onEdit={(body) => run(api.editWell(scan.id, well.well, body))} />}
 
           <h3>Expected layout</h3>
@@ -99,9 +101,26 @@ export default function RackView({ scan, onChange, act }) {
             <a className="btn" href={url.json(scan.id)}>Download JSON</a>
           </div>
 
-          <h3>CHESSInventory</h3>
-          <button onClick={() => act(api.inventory(scan.id)).then((r) => r && setInv(r))}>Look up barcodes</button>
-          {inv && <p>{inv.codes && Object.keys(inv.codes).length - inv.unknown.length} known, {inv.unknown.length} not in Inventory.</p>}
+          {locked && (
+            <>
+              <p><button onClick={() => onOpenBox(rack.box_code)}>Open this box in the inventory</button></p>
+              {invConfigured && (
+                <>
+                  <h3>CHESSInventory</h3>
+                  <p className="muted small">Moves each tube into this rack’s container on the CHESSInventory server.</p>
+                  <div className="row">
+                    <button onClick={() => act(api.invPreview(scan.id)).then((r) => r && setInv({ plan: r }))}>Preview moves</button>
+                    <button className="primary" disabled={!inv?.plan?.summary?.move} onClick={() => act(api.invApply(scan.id)).then((r) => r && setInv(r))}>
+                      Move {inv?.plan?.summary?.move || 0} tubes
+                    </button>
+                  </div>
+                  {inv && <p>{Object.entries(inv.plan.summary).map(([k, v]) => `${v} ${k.replace("_", " ")}`).join(", ")}
+                    {inv.moved !== undefined && ` · moved ${inv.moved}`}</p>}
+                  {inv?.failed?.length > 0 && <ul className="blockers">{inv.failed.map((f) => <li key={f.code}>{f.code}: {f.error}</li>)}</ul>}
+                </>
+              )}
+            </>
+          )}
         </div>
       </div>
     </div>

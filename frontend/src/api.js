@@ -38,7 +38,23 @@ export const api = {
   setExpected: (id, text) => call(`/scans/${id}/expected`, json("PUT", { text })),
   confirm: (id, user) => call(`/scans/${id}/confirm`, json("POST", { user })),
   reopen: (id) => call(`/scans/${id}/reopen`, { method: "POST" }),
-  inventory: (id) => call(`/scans/${id}/inventory`),
+  invPreview: (id) => call(`/scans/${id}/inventory`),
+  invApply: (id) => call(`/scans/${id}/inventory`, { method: "POST" }),
+  integration: () => call("/integration"),
+  setIntegration: (body) => call("/integration", json("PUT", body)),
+  testIntegration: () => call("/integration/test", { method: "POST" }),
+  summary: () => call("/catalog/summary"),
+  search: (q) => call(`/catalog/search?q=${encodeURIComponent(q)}`),
+  browse: (path) => call(`/catalog/browse?path=${encodeURIComponent(path)}`),
+  box: (code) => call(`/catalog/racks/${encodeURIComponent(code)}`),
+  editBox: (code, body) => call(`/catalog/racks/${encodeURIComponent(code)}`, json("PUT", body)),
+  editStock: (id, body) => call(`/catalog/stocks/${id}`, json("PUT", body)),
+  deleteStock: (id) => call(`/catalog/stocks/${id}`, { method: "DELETE" }),
+  importFile: (file, dry) => {
+    const f = new FormData();
+    f.append("file", file);
+    return call(`/catalog/import?dry_run=${dry}`, { method: "POST", body: f });
+  },
 };
 export const url = {
   image: (id, overlay) => `${BASE}/api/scans/${id}/image?overlay=${overlay}`,

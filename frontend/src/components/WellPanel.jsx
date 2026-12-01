@@ -1,13 +1,14 @@
 import { useEffect, useState } from "react";
 import { url } from "../api";
 
-export default function WellPanel({ scan, well, verdict, locked, onEdit }) {
+export default function WellPanel({ scan, name, well, verdict, locked, onEdit }) {
   const [code, setCode] = useState("");
   useEffect(() => setCode(well.code), [well.well, well.code]);
   const edited = well.source === "manual";
   return (
     <div className="well">
       <h3>Well {well.well} <span className={`chip ${well.status}`}>{well.status}</span></h3>
+      {name && <p><b>{name}</b></p>}
       <img src={url.well(scan.id, well.well, scan.id)} alt={`well ${well.well}`} />
       <div className="row">
         <input value={code} disabled={locked} placeholder="Type the code" onChange={(e) => setCode(e.target.value)}

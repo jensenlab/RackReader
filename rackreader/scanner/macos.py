@@ -1,14 +1,12 @@
 """macOS: Apple's ImageCaptureCore through a small compiled Swift helper (native/macos_scan.swift)."""
 import hashlib
-import json
 import os
 import subprocess
 from pathlib import Path
 
-from .base import Scanner, ScannerError, ScannerStatus
+from .base import Scanner, ScannerError, ScannerStatus, run_helper
 
 SOURCE = Path(__file__).parent / "native" / "macos_scan.swift"
-KINDS = {3: "timeout", 4: "busy", 5: "none"}
 
 
 def _cache_dir() -> Path:
@@ -29,27 +27,7 @@ def helper_path() -> Path:
 
 
 def _run(args, timeout):
-    events, error = [], None
-    try:
-        p = subprocess.run([str(helper_path()), *args], capture_output=True, text=True, timeout=timeout)
-    except subprocess.TimeoutExpired:
-        raise ScannerError("timeout", "the scanner helper did not respond")
-    for line in p.stdout.splitlines():
-        try:
-            e = json.loads(line)
-        except ValueError:
-            continue
-        events.append(e)
-        if e.get("event") == "error":
-            error = e
-    if p.returncode and error is None:
-        error = {"kind": KINDS.get(p.returncode, "failed"), "message": p.stderr.strip()[-300:] or f"helper exited {p.returncode}"}
-    if error:
-        raise ScannerError(KINDS_BY_NAME.get(error.get("kind"), "failed"), error.get("message", "scan failed"))
-    return events
-
-
-KINDS_BY_NAME = {"none": "none", "busy": "busy", "timeout": "timeout"}
+    return run_helper([helper_path(), *args], timeout)
 
 
 class MacScanner(Scanner):

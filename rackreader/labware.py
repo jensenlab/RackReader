@@ -12,7 +12,8 @@ class LabwareSpec:
     n_numbers: int = 12  # positions down the scanned image (1-12)
     pitch_mm: float = 9.0
     # what a valid tube code looks like, by tube vendor; a read matching none is flagged as suspect
-    code_patterns: tuple = (("thermo", r"\d{10}"), ("altemis", r"AL\d{8}"))
+    code_patterns: tuple = (("thermo", r"\d{10}"), ("altemis", r"AL\d{8}"),
+                     ("uuid", r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"))
 
     def pitch_px(self, dpi: float) -> float:
         return self.pitch_mm * dpi / MM_PER_INCH

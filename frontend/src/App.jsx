@@ -2,6 +2,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import ScanList from "./components/ScanList";
 import RackView from "./components/RackView";
+import FindTab from "./components/FindTab";
+import BoxesTab from "./components/BoxesTab";
+import SettingsTab from "./components/SettingsTab";
 
 const BUSY = new Set(["scanning", "processing"]);
 
@@ -11,6 +14,8 @@ export default function App() {
   const [current, setCurrent] = useState(null);
   const [dpi, setDpi] = useState(300);
   const [error, setError] = useState("");
+  const [tab, setTab] = useState("scan");
+  const [box, setBox] = useState(null);
   const fileRef = useRef();
 
   const refreshList = useCallback(() => api.scans().then(setScans).catch((e) => setError(e.message)), []);
@@ -32,7 +37,7 @@ export default function App() {
     return () => clearInterval(t);
   }, [current, open, refreshList]);
 
-  const act = (p) => p.then((r) => { setError(""); return r; }).catch((e) => setError(e.message));
+  const act = useCallback((p) => p.then((r) => { setError(""); return r; }).catch((e) => { if (e.message !== "OFFLINE") setError(e.message); }), []);
   const startScan = () => act(api.startScan(dpi).then((r) => { open(r.id); refreshList(); }));
   const upload = (e) => {
     const f = e.target.files[0];
@@ -60,13 +65,23 @@ export default function App() {
       </header>
       {scanner && !scanner.ready && scanner.detail && <div className="notice">{scanner.detail}</div>}
       {error && <div className="notice err" onClick={() => setError("")}>{error}</div>}
-      <main>
-        <ScanList scans={scans} currentId={current?.id} onOpen={open} />
-        <section>
-          {current ? <RackView scan={current} onChange={(s) => { setCurrent(s); refreshList(); }} act={act} />
-                   : <p className="muted">Scan a rack, open an image, or pick a saved rack.</p>}
-        </section>
-      </main>
+      <nav className="tabs">
+        {[["scan", "Scan"], ["find", "Find"], ["boxes", "Boxes"], ["settings", "Settings"]].map(([k, l]) => (
+          <button key={k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>{l}</button>
+        ))}
+      </nav>
+      {tab === "scan" && (
+        <main>
+          <ScanList scans={scans} currentId={current?.id} onOpen={open} />
+          <section>
+            {current ? <RackView scan={current} onChange={(s) => { setCurrent(s); refreshList(); }} act={act} onOpenBox={(code) => { setBox({ code }); setTab("boxes"); }} />
+                     : <p className="muted">Scan a rack, open an image, or pick a saved rack.</p>}
+          </section>
+        </main>
+      )}
+      {tab === "find" && <FindTab act={act} onOpenBox={(code, well) => { setBox({ code, well }); setTab("boxes"); }} />}
+      {tab === "boxes" && <BoxesTab open={box} setOpen={setBox} act={act} />}
+      {tab === "settings" && <SettingsTab act={act} />}
     </div>
   );
 }

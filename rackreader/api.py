@@ -1,5 +1,5 @@
 """HTTP API and the web app. One scan at a time; everything else is read/edit of stored scans."""
-import io
+import json
 import threading
 from pathlib import Path
 
@@ -13,7 +13,9 @@ from pydantic import BaseModel
 
 from . import review
 from .config import Settings
-from .inventory import InventoryError, lookup
+from . import inventory
+from .catalog import Catalog, read_table
+from .inventory import InventoryError
 from .scanner import ScannerError, get_scanner
 from .store import Store, now
 from .vision import draw_overlay, read_rack
@@ -44,10 +46,11 @@ class Expected(BaseModel):
 def create_app(settings: Settings | None = None, scanner=None) -> FastAPI:
     settings = settings or Settings()
     store = Store(settings.data_dir)
+    catalog = Catalog(store.db)
     scanner = scanner or get_scanner(settings)
     scan_lock = threading.Lock()
     app = FastAPI(title="RackReader")
-    app.state.settings, app.state.store, app.state.scanner = settings, store, scanner
+    app.state.settings, app.state.store, app.state.scanner, app.state.catalog = settings, store, scanner, catalog
 
     app.add_middleware(CORSMiddleware, allow_origins=[o.strip() for o in settings.origins.split(",") if o.strip()],
                        allow_origin_regex=r"http://(localhost|127\.0\.0\.1)(:\d+)?", allow_methods=["*"], allow_headers=["*"])
@@ -77,7 +80,7 @@ def create_app(settings: Settings | None = None, scanner=None) -> FastAPI:
         if rec["result"]:
             rack = review.effective(rec["result"], rec["edits"])
             out.update(rack=rack, blockers=review.blockers(rack), warnings=rec["result"]["warnings"],
-                       lattice=rec["result"]["lattice"])
+                       lattice=rec["result"]["lattice"], names=catalog.names(w["code"] for w in rack["wells"] if w["code"]))
             if rec["expected"]:
                 out["expected"] = rec["expected"]
                 out["comparison"] = review.compare(rack, rec["expected"])
@@ -240,7 +243,8 @@ def create_app(settings: Settings | None = None, scanner=None) -> FastAPI:
         if problems:
             raise HTTPException(409, {"message": "not ready to confirm", "blockers": problems})
         store.update(sid, state="confirmed", confirmed=now(), confirmed_by=body.user.strip())
-        return view(record(sid))
+        placed = catalog.place_rack(rack["box_code"], {w["well"]: w["code"] for w in rack["wells"]}, sid)
+        return {**view(record(sid)), "catalog": placed}
 
     @app.post("/api/scans/{sid}/reopen")
     def reopen(sid: str):
@@ -264,21 +268,150 @@ def create_app(settings: Settings | None = None, scanner=None) -> FastAPI:
         name = (rack_of(rec)["box_code"] or sid).replace("/", "_")
         return Response(text, media_type="text/csv", headers={"Content-Disposition": f'attachment; filename="rack_{name}.csv"'})
 
-    @app.get("/api/scans/{sid}/inventory")
-    def inventory_lookup(sid: str):
-        rack = rack_of(record(sid))
-        codes = sorted({w["code"] for w in rack["wells"] if w["code"]} | ({rack["box_code"]} if rack["box_code"] else set()))
+    # ---- standalone inventory (names, descriptions, where each box is)
+    class StockEdit(BaseModel):
+        name: str | None = None
+        description: str | None = None
+        attributes: dict | None = None
+        barcode: str | None = None
+
+    class RackInfo(BaseModel):
+        name: str | None = None
+        place: str | None = None
+
+    @app.post("/api/catalog/import")
+    async def catalog_import(file: UploadFile, dry_run: bool = False, sheet: str | None = None):
+        data = await file.read(MAX_UPLOAD + 1)
         try:
-            found = lookup(settings.inventory_url, codes)
+            header, rows, used, sheets = read_table(data, file.filename or "", sheet)
+            result = catalog.import_table(header, rows, dry_run)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        return {**result, "sheet": used, "sheets": sheets}
+
+    @app.get("/api/catalog/summary")
+    def catalog_summary():
+        return catalog.counts()
+
+    @app.get("/api/catalog/search")
+    def catalog_search(q: str = "", limit: int = 100):
+        return catalog.search(q, min(limit, 500))
+
+    @app.get("/api/catalog/lookup")
+    def catalog_lookup(barcode: str):
+        s = catalog.by_barcode(barcode)
+        if s is None:
+            raise HTTPException(404, f"no stock with barcode {barcode}")
+        return s
+
+    @app.put("/api/catalog/stocks/{sid}")
+    def catalog_edit(sid: int, body: StockEdit):
+        try:
+            return catalog.update(sid, body.name, body.description, body.attributes, body.barcode)
+        except KeyError:
+            raise HTTPException(404, "no such stock")
+        except ValueError as e:
+            raise HTTPException(409, str(e))
+
+    @app.delete("/api/catalog/stocks/{sid}")
+    def catalog_delete(sid: int):
+        if not catalog.delete(sid):
+            raise HTTPException(404, "no such stock")
+        return {"deleted": sid}
+
+    @app.get("/api/catalog/browse")
+    def catalog_browse(path: str = ""):
+        return catalog.browse(path)
+
+    @app.get("/api/catalog/racks/{barcode}")
+    def catalog_rack(barcode: str):
+        r = catalog.rack(barcode)
+        if r is None:
+            raise HTTPException(404, "no such box")
+        return r
+
+    @app.put("/api/catalog/racks/{barcode}")
+    def catalog_rack_edit(barcode: str, body: RackInfo):
+        catalog.set_rack(barcode, body.name, body.place)
+        return catalog.rack(barcode)
+
+    @app.get("/api/catalog/export.csv")
+    def catalog_export():
+        return Response(catalog.export_csv(), media_type="text/csv", headers={"Content-Disposition": 'attachment; filename="inventory.csv"'})
+
+    # ---- add-on: CHESSInventory (moves tubes into their rack on that server)
+    conf_path = settings.data_dir / "integration.json"
+
+    def inv_conf():
+        saved = {}
+        if conf_path.exists():
+            try:
+                saved = json.loads(conf_path.read_text())
+            except ValueError:
+                pass
+        return saved.get("url", settings.inventory_url), saved.get("token", settings.inventory_token)
+
+    class InvConf(BaseModel):
+        url: str = ""
+        token: str | None = None  # omitted: keep the saved token
+
+    @app.get("/api/integration")
+    def integration_get():
+        url, token = inv_conf()
+        return {"url": url, "has_token": bool(token), "configured": bool(url and token)}
+
+    @app.put("/api/integration")
+    def integration_set(body: InvConf):
+        url, token = inv_conf()
+        conf_path.write_text(json.dumps({"url": body.url.strip(), "token": token if body.token is None else body.token.strip()}))
+        try:
+            conf_path.chmod(0o600)
+        except OSError:
+            pass
+        return integration_get()
+
+    @app.post("/api/integration/test")
+    def integration_test():
+        url, token = inv_conf()
+        try:
+            who = inventory.whoami(url, token)
         except InventoryError as e:
             raise HTTPException(502, str(e))
-        return {"url": settings.inventory_url, "codes": found,
-                "unknown": [c for c, v in found.items() if not v["known"]]}
+        return {"ok": True, "user": who}
+
+    def inv_plan(sid):
+        rec = record(sid)
+        rack = rack_of(rec)
+        if rec["state"] != "confirmed":
+            raise HTTPException(409, "confirm the rack first")
+        url, token = inv_conf()
+        try:
+            return rec, inventory.plan_moves(url, token, rack["box_code"], [w["code"] for w in rack["wells"] if w["code"]]), (url, token)
+        except InventoryError as e:
+            raise HTTPException(502, str(e))
+
+    @app.get("/api/scans/{sid}/inventory")
+    def inventory_preview(sid: str):
+        return inv_plan(sid)[1]
+
+    @app.post("/api/scans/{sid}/inventory")
+    def inventory_apply(sid: str):
+        rec, plan, (url, token) = inv_plan(sid)
+        result = apply_moves_safe(url, token, plan)
+        if not result["failed"]:
+            store.update(sid, pushed=now())
+        return {"plan": plan, **result}
+
+    def apply_moves_safe(url, token, plan):
+        try:
+            return inventory.apply_moves(url, token, plan)
+        except InventoryError as e:
+            raise HTTPException(502, str(e))
 
     @app.get("/api/config")
     def config():
-        return {"dpi": settings.scan_dpi, "inventory_configured": bool(settings.inventory_url),
-                "labware": {"letters": 8, "numbers": 12}}
+        url, token = inv_conf()
+        return {"dpi": settings.scan_dpi, "inventory_configured": bool(url and token), "labware": {"letters": 8, "numbers": 12}}
 
     # ---- the web app
     if settings.frontend_dir.exists():

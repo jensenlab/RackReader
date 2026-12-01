@@ -1,11 +1,6 @@
-import json
-import threading
-from http.server import BaseHTTPRequestHandler, HTTPServer
-
 import pytest
 
 from rackreader import review
-from rackreader.inventory import InventoryError, lookup
 
 
 def fake_result(orientation="normal"):
@@ -50,24 +45,3 @@ def test_expected_compare_and_exports():
         review.parse_expected("Z9,1")
     assert review.export_rack("s", rack, 300)["wells"]["A1"]["tube_barcode"] == "1000000000"
     assert review.export_csv("s", rack).splitlines()[0].startswith("rack_barcode,well")
-
-
-def test_inventory_lookup():
-    class H(BaseHTTPRequestHandler):
-        def do_GET(self):
-            known = "%40KNOWN" in self.path
-            self.send_response(200 if known else 404)
-            self.end_headers()
-            if known:
-                self.wfile.write(json.dumps({"id": 7, "path": [{"name": "Room"}, {"name": "Tube"}]}).encode())
-
-        def log_message(self, *a):
-            pass
-
-    srv = HTTPServer(("127.0.0.1", 0), H)
-    threading.Thread(target=srv.serve_forever, daemon=True).start()
-    out = lookup(f"http://127.0.0.1:{srv.server_port}", ["KNOWN", "NOPE"])
-    assert out["KNOWN"]["known"] and out["KNOWN"]["path"] == "/Room" and not out["NOPE"]["known"]
-    srv.shutdown()
-    with pytest.raises(InventoryError):
-        lookup("", ["X"])

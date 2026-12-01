@@ -11,7 +11,7 @@ def _env(name, default=None):
 
 @dataclass
 class Settings:
-    data_dir: Path = field(default_factory=lambda: Path(_env("RACKREADER_DATA", "data")).expanduser().resolve())
+    data_dir: Path = field(default_factory=lambda: Path(_env("RACKREADER_DATA", Path.home() / "RackReaderData")).expanduser().resolve())
     scanner: str = field(default_factory=lambda: _env("RACKREADER_SCANNER", "auto"))  # auto | macos | windows | mock
     mock_images: str = field(default_factory=lambda: _env("RACKREADER_MOCK_IMAGES", "testImages"))
     scan_dpi: int = field(default_factory=lambda: int(_env("RACKREADER_DPI", "300")))
@@ -20,6 +20,7 @@ class Settings:
     host: str = field(default_factory=lambda: _env("RACKREADER_HOST", "127.0.0.1"))
     port: int = field(default_factory=lambda: int(_env("RACKREADER_PORT", "8000")))
     inventory_url: str = field(default_factory=lambda: _env("CHESSINV_URL", ""))  # e.g. http://labpc:8080
+    inventory_token: str = field(default_factory=lambda: _env("CHESSINV_TOKEN", ""))
     frontend_dir: Path = field(default_factory=lambda: Path(_env("RACKREADER_FRONTEND",
                                str(Path(__file__).resolve().parent.parent / "frontend" / "dist"))))
     # browser origins allowed to call the API (the GitHub Pages site); localhost is always allowed

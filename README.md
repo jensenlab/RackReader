@@ -20,15 +20,35 @@ the service on the same computer at `http://127.0.0.1:8000`, which holds the sca
 (`~/RackReaderData`). Use Chrome, Edge or Firefox: Safari blocks an https page from reaching localhost
 (use `http://127.0.0.1:8000` there; the service also serves the app itself once `frontend` is built).
 Chrome may ask once to allow the site to connect to devices on your network: allow it.
-Remove with `./install/uninstall-macos.sh`. Close the Image Capture app: it holds the scanner.
+Remove with `./install/uninstall-macos.sh`. On Windows see below. Close the Image Capture app: it holds the scanner.
 
 Development: `python -m rackreader` (needs `DYLD_LIBRARY_PATH=/opt/homebrew/lib` on macOS), and
 `cd frontend && npm run dev`. The Pages site only works for browsers on the computer running the service.
 
-Settings (environment variables): `RACKREADER_DATA`, `RACKREADER_SCANNER`
+Settings (environment variables): `RACKREADER_DATA` (default `~/RackReaderData`), `RACKREADER_SCANNER`
 (`auto|macos|windows|mock`), `RACKREADER_DPI` (300), `RACKREADER_SCAN_AREA` (`x,y,w,h` in inches, to
 scan only the holder), `RACKREADER_HOST`/`RACKREADER_PORT`, `RACKREADER_ORIGINS` (allowed web origins),
 `CHESSINV_URL` (read-only barcode lookup). `RACKREADER_SCANNER=mock` replays `testImages/`.
+
+## The inventory (standalone)
+
+No other system is needed. The **Find** tab searches every stock by barcode (scan a tube into the box), name, strain, media or any
+other column; the **Boxes** tab browses boxes by where they are kept (`/-80 Freezer/Shelf 2`, like folders) and shows each box as a
+grid you can edit. Import a stock list under **Settings** (.xlsx or .csv, e.g. the Cryo stock list): columns named like
+`Scan Barcode`, `Box Barcode`, `Box ID`, `Box Position`, `Culture ID` are recognised and everything else is kept as searchable
+fields. Rows without a barcode are saved as slots; confirming a scan of that box attaches each tube's barcode to the slot it sits in.
+Confirming a scan also records which box and well every tube is in (a tube is in one place at a time). Export it all as CSV.
+
+## CHESSInventory (optional add-on)
+
+Enter the server address and a user token under Settings. After a rack is confirmed, **Preview moves** lists the tubes that would be
+moved into the rack's container there (`POST /api/locations/ID/move`), and **Move** does it. The rack and tubes must already exist
+there under their barcodes; this tool creates nothing in CHESSInventory and models nothing of it. Untested against a real server.
+
+## Windows
+
+`install\install-windows.ps1` (PowerShell) sets up Python, installs the dependencies and registers a logon task, like the macOS
+installer. Scanning uses WIA through `rackreader/scanner/native/windows_scan.ps1` (nothing to install). Not yet run on Windows.
 
 ## How it works
 
@@ -36,8 +56,7 @@ scan only the holder), `RACKREADER_HOST`/`RACKREADER_PORT`, `RACKREADER_ORIGINS`
   cascade of image variants, validates codes against the tube formats (`\d{10}` Thermo, `AL\d{8}` Altemis),
   reads the rack's box code to decide orientation (A1 top-left or loaded 180°). Scans are normalized to
   300 dpi, which decodes best. Wells are `ok`, `suspect`, `unreadable` or `empty`.
-- `rackreader/scanner/`: macOS via a Swift ImageCaptureCore helper (compiled on first use); Windows (WIA)
-  is not implemented yet.
+- `rackreader/scanner/`: macOS via a Swift ImageCaptureCore helper (compiled on first use); Windows (WIA) via a PowerShell helper (written, untested).
 - `rackreader/review.py`: corrections are stored against lattice positions, so changing the orientation
   renames wells correctly. A rack can only be confirmed when every well is resolved, the box code and
   orientation are set, and no code appears twice. An expected layout (CSV `well,code`) can be compared.
@@ -56,5 +75,5 @@ model yet, so that integration needs a design decision there first.
 
 ## Not yet verified on hardware
 
-Scanning from the web app on the real scanner after the rewrite, the A1 naming convention against racks
+Scanning from the web app on the real scanner after the rewrite, the whole Windows path (WIA helper, installer), 9x9 cryo boxes and UUID tube codes (the reader is built for 8x12 racks), the A1 naming convention against racks
 with known contents, and the `empty` threshold on racks with missing tubes.
