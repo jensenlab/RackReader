@@ -90,6 +90,9 @@ def rescue_well(crop: np.ndarray, pitch: float, patterns=(), timeout_ms: int = 4
                                        cv2.THRESH_BINARY, block, c)
             yield f"blur{sigma}_adaptive_x3", th, 3, 0, 1500
             yield f"blur{sigma}_adaptive_x3_inv", 255 - th, 3, 0, 1500
+        # glare can leave only a narrow band of blur in which the dots merge into readable modules
+        for f, sig in ((2, 1.5), (2, 1.25), (2, 1.75), (3, 1.2), (3, 1.0), (3, 1.5), (2, 1.0), (2, 2.0)):
+            yield f"blur{sig}_x{f}", cv2.GaussianBlur(_up(crop, f), (0, 0), sig), f, 0, 800
 
     for n, (name, img, f, gap, to) in enumerate(attempts(), 1):
         kw = {"gap_size": gap} if gap else {}
