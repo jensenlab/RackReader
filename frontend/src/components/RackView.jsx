@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api, url } from "../api";
 import WellPanel from "./WellPanel";
 import WellGrid from "./WellGrid";
+import ImportPanel from "./ImportPanel";
 
 export default function RackView({ scan, onChange, act, onOpenBox }) {
   const [sel, setSel] = useState("A1");
@@ -12,6 +13,8 @@ export default function RackView({ scan, onChange, act, onOpenBox }) {
   const [link, setLink] = useState("");
   const [check, setCheck] = useState(null);
   const [diff, setDiff] = useState(null);
+  const [importing, setImporting] = useState(false);
+  const [boxName, setBoxName] = useState("");
   const [invConfigured, setInvConfigured] = useState(false);
   useEffect(() => { api.integration().then((c) => setInvConfigured(c.configured)).catch(() => {}); }, []);
 
@@ -29,6 +32,8 @@ export default function RackView({ scan, onChange, act, onOpenBox }) {
     api.catalogDiff(scan.id, diffBox).then(setDiff).catch(() => setDiff(null));
   }, [scan.id, diffBox, locked, scan.rack?.wells]);
 
+  useEffect(() => { setBoxName(scan.box?.name || ""); }, [scan.id, scan.box?.name]);
+
   if (scan.state === "failed") return <div className="notice err">Scan failed: {scan.error}</div>;
   if (!scan.rack) return <p className="muted">{scan.state === "scanning" ? "Scanning… the flatbed takes about a minute." : "Reading barcodes…"}</p>;
 
@@ -45,6 +50,10 @@ export default function RackView({ scan, onChange, act, onOpenBox }) {
           <input key={rack.box_code} defaultValue={rack.box_code} disabled={locked}
                  onBlur={(e) => e.target.value !== rack.box_code && run(api.editRack(scan.id, { box_code: e.target.value }))} />
         </label>
+        <label>Box name
+          <input value={boxName} disabled={locked} placeholder="e.g. Box 05" onChange={(e) => setBoxName(e.target.value)}
+                 onBlur={() => boxName !== (scan.box?.name || "") && run(api.editRack(scan.id, { box_name: boxName }))} />
+        </label>
         <span className="counts">{Object.entries(rack.counts).map(([k, v]) => <span key={k} className={`chip ${k}`}>{v} {k}</span>)}</span>
         <label className="chk"><input type="checkbox" checked={overlay} onChange={(e) => setOverlay(e.target.checked)} /> Overlay</label>
         {rack.orientation === "unknown" && !locked && (
@@ -54,20 +63,18 @@ export default function RackView({ scan, onChange, act, onOpenBox }) {
       </div>
 
       <div className="rackcols">
-        <div className="pic"><img src={url.image(scan.id, overlay) + `&v=${rack.orientation}-${JSON.stringify(rack.counts)}`} alt="the box, A1 at top left" /></div>
-        <div className="wells">
-          <WellGrid sel={sel} onSelect={setSel} cell={(name) => {
-            const w = byWell[name];
-            const v = verdict[name]?.result;
-            const cls = [w.status, check && (check.missing.includes(name) ? "v-missing" : check.unlisted.includes(name) ? "v-unexpected" : ""),
-                         v ? "v-" + v : "", w.flags.includes("duplicate") ? "dup" : ""].join(" ");
-            return { cls, title: `${name}: ${scan.names?.[w.code] || check?.names?.[name] || w.code || w.status}`,
-                     text: w.code ? w.code.slice(-4) : w.status === "empty" ? "·" : "?" };
-          }} />
-          <div className="legend">
-            {["ok", "manual", "suspect", "unreadable", "empty"].map((s) => <span key={s} className={`chip ${s}`}>{s}</span>)}
-            <small>Last 4 digits shown. Red outline = duplicate.</small>
+        <div className="leftcol">
+          <div className="wells">
+            <WellGrid sel={sel} onSelect={setSel} cell={(name) => {
+              const w = byWell[name];
+              const v = verdict[name]?.result;
+              const cls = [w.status, check && (check.missing.includes(name) ? "v-missing" : check.unlisted.includes(name) ? "v-unexpected" : ""),
+                           v ? "v-" + v : "", w.flags.includes("duplicate") ? "dup" : ""].join(" ");
+              return { cls, title: `${name}: ${scan.names?.[w.code] || check?.names?.[name] || w.code || w.status}`,
+                       text: w.code ? w.code.slice(-4) : w.status === "empty" ? "·" : "?" };
+            }} />
           </div>
+          <div className="pic"><img src={url.image(scan.id, overlay) + `&v=${rack.orientation}-${JSON.stringify(rack.counts)}`} alt="the box, A1 at top left" /></div>
         </div>
 
         <div className="side">
@@ -94,6 +101,7 @@ export default function RackView({ scan, onChange, act, onOpenBox }) {
               </select>
             </label>
           )}
+          {!locked && !boxKnown && <button onClick={() => setImporting(true)}>Import an organism list for this box…</button>}
           {!locked && boxKnown && <p className="muted small">Known box: {scan.box.name || rack.box_code}, {scan.box.listed} positions listed.</p>}
           {check && (check.missing.length > 0 || check.unlisted.length > 0) && !locked && (
             <div className="bad-text small">
@@ -142,6 +150,22 @@ export default function RackView({ scan, onChange, act, onOpenBox }) {
           )}
         </div>
       </div>
+      {importing && (
+        <div className="modal" onClick={() => setImporting(false)}>
+          <div className="modalbox" onClick={(e) => e.stopPropagation()}>
+            <ImportPanel act={act} compact box={boxName} onDone={(r, name) => {
+              setImporting(false);
+              act(api.scan(scan.id)).then((fresh) => {
+                if (!fresh) return;
+                const b = (fresh.pending_boxes || []).find((p) => p.name === name);
+                if (b) setLink(b.barcode);
+                onChange(fresh);
+              });
+            }} />
+            <button onClick={() => setImporting(false)}>Close</button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

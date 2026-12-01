@@ -103,7 +103,7 @@ def test_any_way_up_reads_the_same_and_the_picture_is_upright():
         img = render(g, scan.to_dict(), None, scan.orientation == "rotated_180")
         views.append(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY))
     r = render(base, ref.to_dict(), None, False)
-    assert r.shape[0] > r.shape[1]  # portrait: A-H across, 1-12 down
+    assert r.shape[1] > r.shape[0]  # landscape like a plate map: A-H down, 1-12 across
     for v in views:  # same size, and the same picture as the upright one within resampling noise
         assert v.shape == cv2.cvtColor(r, cv2.COLOR_BGR2GRAY).shape
         assert np.abs(v.astype(float) - cv2.cvtColor(r, cv2.COLOR_BGR2GRAY)).mean() < 12

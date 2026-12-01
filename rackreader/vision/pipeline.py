@@ -229,9 +229,11 @@ def read_rack(gray: np.ndarray, dpi: float, spec: LabwareSpec = RACK_96, workers
 _COLORS = {OK: (0, 200, 0), "manual": (255, 140, 40), SUSPECT: (0, 165, 255), UNREADABLE: (0, 0, 255), EMPTY: (160, 160, 160)}
 
 
-def render(gray: np.ndarray, result: dict, wells=None, rotated: bool = False) -> np.ndarray:
-    """The box alone, upright, with A1 at the top left. ``result`` is a stored RackScan dict;
-    ``wells`` (dicts with well/status/center) are drawn on it when given."""
+def render(gray: np.ndarray, result: dict, wells=None, rotated: bool = False, circles: bool = True) -> np.ndarray:
+    """The box alone, laid out like a plate map (SBS landscape): A1 at the top left, letters A-H down, 1-12 across.
+    (The scanner looks at the tube bottoms, so this is the box as seen from below, transposed to read like the grid.)
+    ``wells`` (dicts with well/status/center) add coordinates along the top (1-12) and left side (A-H), and,
+    when ``circles`` is true, a status ring on each well. No per-well names are drawn on the picture."""
     img = canvas(gray, result["dpi"], result.get("turn", 0))
     x0, y0, x1, y1 = result.get("view") or (0, 0, img.shape[1], img.shape[0])
     if x1 <= x0 or y1 <= y0:
@@ -239,19 +241,39 @@ def render(gray: np.ndarray, result: dict, wells=None, rotated: bool = False) ->
     img = img[y0:y1, x0:x1]
     if rotated:
         img = cv2.rotate(img, cv2.ROTATE_180)
-    vis = cv2.cvtColor(img, cv2.COLOR_GRAY2BGR)
-    if wells:
-        H, W = img.shape
-        r = int(0.4 * result["lattice"]["pitch"])
-        for w in wells:
-            cx, cy = w["center"][0] - x0, w["center"][1] - y0
-            if rotated:
-                cx, cy = W - cx, H - cy
-            c, col = (int(cx), int(cy)), _COLORS.get(w["status"], (160, 160, 160))
-            cv2.circle(vis, c, r, col, max(2, r // 14))
-            cv2.putText(vis, w["well"], (c[0] - r // 2, c[1] - r - 4), cv2.FONT_HERSHEY_SIMPLEX, r / 45, col, 2)
+    vis = cv2.cvtColor(cv2.transpose(img), cv2.COLOR_GRAY2BGR)
+    if not wells:
+        return vis
+    H, W = img.shape
+    pitch = result["lattice"]["pitch"]
+    r = int(0.4 * pitch)
+    pts = []  # (well, status, x, y) in the transposed picture
+    for w in wells:
+        cx, cy = w["center"][0] - x0, w["center"][1] - y0
+        if rotated:
+            cx, cy = W - cx, H - cy
+        pts.append((w["well"], w["status"], cy, cx))
+    m = int(0.5 * pitch)  # margin that carries the coordinates
+    vis = cv2.copyMakeBorder(vis, m, 0, m, 0, cv2.BORDER_CONSTANT, value=(40, 40, 40))
+    if circles:
+        for _, status, x, y in pts:
+            cv2.circle(vis, (int(x) + m, int(y) + m), r, _COLORS.get(status, (160, 160, 160)), max(2, r // 14))
+    font, scale, thick = cv2.FONT_HERSHEY_SIMPLEX, m / 40, max(1, m // 20)
+
+    def put(text, cx, cy):
+        (tw, th), _ = cv2.getTextSize(text, font, scale, thick)
+        cv2.putText(vis, text, (int(cx - tw / 2), int(cy + th / 2)), font, scale, (230, 230, 230), thick)
+
+    cols, rows = {}, {}
+    for name, _, x, y in pts:
+        cols.setdefault(int(name[1:]), []).append(x)
+        rows.setdefault(name[0], []).append(y)
+    for n, xs in cols.items():
+        put(str(n), sum(xs) / len(xs) + m, m / 2)
+    for l, ys in rows.items():
+        put(l, m / 2, sum(ys) / len(ys) + m)
     return vis
 
 
 def draw_overlay(gray: np.ndarray, scan: RackScan) -> np.ndarray:
-    return render(gray, scan.to_dict(), [asdict(w) for w in scan.wells], scan.orientation == "rotated_180")
+    return render(gray, scan.to_dict(), [asdict(w) for w in scan.wells], scan.orientation == "rotated_180", circles=True)

@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import WellGrid from "./WellGrid";
+import ImportPanel from "./ImportPanel";
 
 export default function BoxesTab({ open, setOpen, act }) {
   const [path, setPath] = useState("/");
   const [dir, setDir] = useState(null);
+  const [importing, setImporting] = useState(false);
   const load = useCallback(() => act(api.browse(path)).then((d) => d && setDir(d)), [path, act]);
   useEffect(() => { load(); }, [load, open]);
 
@@ -12,6 +14,8 @@ export default function BoxesTab({ open, setOpen, act }) {
   if (open) return <BoxView code={open.code} focus={open.well} onBack={() => setOpen(null)} act={act} onChanged={load} />;
   return (
     <div>
+      <div className="bar"><button className="primary" onClick={() => setImporting(!importing)}>{importing ? "Close" : "Add organisms / new box…"}</button></div>
+      {importing && <div className="side narrow"><ImportPanel act={act} compact onDone={() => load()} /></div>}
       <nav className="crumbs">
         <button onClick={() => setPath("/")}>All boxes</button>
         {segs.map((s, i) => <button key={i} onClick={() => setPath("/" + segs.slice(0, i + 1).join("/"))}>/ {s}</button>)}

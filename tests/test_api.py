@@ -101,11 +101,13 @@ def test_link_a_listed_box_when_confirming(client):
     for w in s["rack"]["wells"]:
         if w["status"] not in ("ok", "empty"):
             client.patch(f"/api/scans/{sid}/wells/{w['well']}", json={"empty": True})
+    assert client.patch(f"/api/scans/{sid}", json={"box_name": "Box 77 (renamed)"}).json()["box"]["name"] == "Box 77 (renamed)"
     r = client.post(f"/api/scans/{sid}/confirm", json={"user": "t", "link_box": "~Box 77"})
     assert r.status_code == 200, r.text
     code = s["rack"]["box_code"]
     box = client.get(f"/api/catalog/racks/{code}").json()
-    assert box["name"] == "Box 77" and box["linked"]
+    assert box["name"] == "Box 77 (renamed)" and box["linked"]
+    assert client.get(f"/api/scans/{sid}").json()["box"]["name"] == "Box 77 (renamed)"
     assert client.get("/api/catalog/search?q=first strain").json()["hits"][0]["barcode"]   # the tube found in A1 got the listed record
 
 
@@ -113,8 +115,8 @@ def test_table_endpoints(client):
     r = client.post("/api/catalog/stocks", json={"name": "row", "attributes": {"Media": "LB"}})
     assert r.status_code == 201, r.text
     sid = r.json()["id"]
-    assert client.put(f"/api/catalog/stocks/{sid}", json={"box": "Box 77", "well": "H12"}).status_code in (200, 409)
-    assert client.put(f"/api/catalog/stocks/{sid}", json={"box": "Box 77", "well": "x"}).status_code in (400, 409)
+    assert client.put(f"/api/catalog/stocks/{sid}", json={"box": "Box 77 (renamed)", "well": "H12"}).status_code in (200, 409)
+    assert client.put(f"/api/catalog/stocks/{sid}", json={"box": "Box 77 (renamed)", "well": "x"}).status_code in (400, 409)
     assert client.put(f"/api/catalog/stocks/{sid}", json={"box": "no such box"}).status_code == 400
     assert client.put(f"/api/catalog/stocks/{sid}", json={"box": ""}).json()["rack"] is None
     t = client.get("/api/catalog/stocks").json()

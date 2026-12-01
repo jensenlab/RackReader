@@ -33,6 +33,7 @@ class WellEdit(BaseModel):
 class RackEdit(BaseModel):
     box_code: str | None = None
     orientation: str | None = None
+    box_name: str | None = None
 
 
 class Confirm(BaseModel):
@@ -83,7 +84,8 @@ def create_app(settings: Settings | None = None, scanner=None) -> FastAPI:
             out.update(rack=rack, blockers=review.blockers(rack), warnings=rec["result"]["warnings"],
                        lattice=rec["result"]["lattice"], names=catalog.names(w["code"] for w in rack["wells"] if w["code"]))
             known = catalog.rack(rack["box_code"]) if rack["box_code"] else None
-            out["box"] = {"known": known is not None, "name": known["name"] if known else "", "listed": len(known["stocks"]) if known else 0}
+            name = rec["edits"].get("box_name")
+            out["box"] = {"known": known is not None, "name": name if name is not None else (known["name"] if known else ""), "listed": len(known["stocks"]) if known else 0}
             if known is None and rec["state"] != "confirmed":
                 out["pending_boxes"] = catalog.pending()
             if rec["expected"]:
@@ -163,7 +165,7 @@ def create_app(settings: Settings | None = None, scanner=None) -> FastAPI:
         g = cv2.imread(rec["image"], cv2.IMREAD_GRAYSCALE)
         if rec["result"]:
             rack = review.effective(rec["result"], rec["edits"])
-            img = render(g, rec["result"], rack["wells"] if overlay else None, rack["orientation"] == "rotated_180")
+            img = render(g, rec["result"], rack["wells"], rack["orientation"] == "rotated_180", circles=overlay)
         else:
             img = normalize(g, rec["dpi"])
         if img.shape[1] > width:
@@ -225,6 +227,8 @@ def create_app(settings: Settings | None = None, scanner=None) -> FastAPI:
             edits["orientation"] = body.orientation
         if body.box_code is not None:
             edits["box_code"] = body.box_code.strip()
+        if body.box_name is not None:
+            edits["box_name"] = body.box_name.strip()
         store.update(sid, edits=edits)
         return view(record(sid))
 
@@ -250,6 +254,8 @@ def create_app(settings: Settings | None = None, scanner=None) -> FastAPI:
                 catalog.link_rack(body.link_box, rack["box_code"])
             except ValueError as e:
                 raise HTTPException(409, str(e))
+        if rec["edits"].get("box_name") is not None:
+            catalog.set_rack(rack["box_code"], name=rec["edits"]["box_name"])
         store.update(sid, state="confirmed", confirmed=now(), confirmed_by=body.user.strip())
         placed = catalog.place_rack(rack["box_code"], {w["well"]: w["code"] for w in rack["wells"]}, sid)
         return {**view(record(sid)), "catalog": placed}
