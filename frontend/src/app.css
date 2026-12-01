@@ -170,3 +170,5 @@ button, .btn, input, select, textarea { font-size:13px; line-height:20px; } .chi
 .check.danger { color:#e66; font-weight:600; } .check { display:flex; flex-direction:row; align-items:center; gap:6px; }
 .seg { display:inline-flex; } .seg button { border-radius:0; padding:5px 8px; } .seg button:first-child { border-radius:6px 0 0 6px; } .seg button:last-child { border-radius:0 6px 6px 0; } .seg button.on { background:var(--accent); color:#fff; }
 .pastelist { max-height:200px; overflow:auto; padding-left:18px; font-size:13px; }
+.boxlist .listwrap { user-select:none; } .boxlist td input { user-select:text; }
+.boxlist td.inblock { background:rgba(80,130,255,.22); } .boxlist td.here.inblock { background:rgba(80,130,255,.34); }

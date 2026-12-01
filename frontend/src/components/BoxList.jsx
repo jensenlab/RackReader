@@ -18,6 +18,8 @@ export default function BoxList({ box, unlocked, act, reload, sel, onSelect }) {
   ], [box.stocks]);
 
   const [col, setCol] = useState(2);
+  const [anchor, setAnchor] = useState(null); // other corner of a highlighted block of cells: {r, c}; null = just the current cell
+  const drag = useRef(false); // the mouse button is down on the list, so moving over cells extends the block
   const [edit, setEdit] = useState(null);        // text being typed into the current cell
   const [tubesOn, setTubesOn] = useState(false); // allow changing which tube is where
   const [paste, setPaste] = useState(null);      // a pending paste waiting for approval: {changes, error, ...}
@@ -28,7 +30,16 @@ export default function BoxList({ box, unlocked, act, reload, sel, onSelect }) {
   const row = Math.max(0, wells.indexOf(sel));
   const text = (w, c) => { const s = at[w]; return c.key === "well" ? w : s ? String(cellValue(s, c.key)) : ""; };
   const editable = (c) => unlocked && (c.protect === "tube" ? tubesOn : !c.protect);
-  const go = (dr, dc) => { onSelect(wells[Math.min(wells.length - 1, Math.max(0, row + dr))]); setCol(Math.min(cols.length - 1, Math.max(0, col + dc))); };
+  const go = (dr, dc, extend) => {
+    if (extend) setAnchor(anchor || { r: row, c: col }); else setAnchor(null);
+    onSelect(wells[Math.min(wells.length - 1, Math.max(0, row + dr))]); setCol(Math.min(cols.length - 1, Math.max(0, col + dc)));
+  };
+  // the highlighted block: from the anchor to the current cell
+  const a = anchor || { r: row, c: col };
+  const box_ = { r0: Math.min(a.r, row), r1: Math.max(a.r, row), c0: Math.min(a.c, col), c1: Math.max(a.c, col) };
+  const inBlock = (ri, j) => ri >= box_.r0 && ri <= box_.r1 && j >= box_.c0 && j <= box_.c1;
+  const multi = box_.r1 > box_.r0 || box_.c1 > box_.c0;
+  const blockText = () => wells.slice(box_.r0, box_.r1 + 1).map((w) => cols.slice(box_.c0, box_.c1 + 1).map((c) => text(w, c)).join("\t")).join("\n");
   const keep = () => wrap.current?.focus();
 
   // ---- turning pasted text (or one typed value) into a list of changes
@@ -123,21 +134,28 @@ export default function BoxList({ box, unlocked, act, reload, sel, onSelect }) {
       return;
     }
     const c = cols[col];
-    if (e.key === "ArrowDown") go(1, 0); else if (e.key === "ArrowUp") go(-1, 0);
-    else if (e.key === "ArrowRight") go(0, 1); else if (e.key === "ArrowLeft") go(0, -1);
+    const ext = e.shiftKey && e.key.startsWith("Arrow");
+    if (e.key === "ArrowDown") go(1, 0, ext); else if (e.key === "ArrowUp") go(-1, 0, ext);
+    else if (e.key === "ArrowRight") go(0, 1, ext); else if (e.key === "ArrowLeft") go(0, -1, ext);
+    else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "a") { setAnchor({ r: 0, c: 0 }); onSelect(wells.at(-1)); setCol(cols.length - 1); }
     else if (e.key === "Tab") go(0, e.shiftKey ? -1 : 1);
     else if (e.key === "Enter" || e.key === "F2") { if (editable(c)) setEdit(text(sel, c)); else if (unlocked) setMsg(`${c.label} is protected.`); }
-    else if ((e.key === "Delete" || e.key === "Backspace") && editable(c) && text(sel, c)) start([[""]]);
+    else if ((e.key === "Delete" || e.key === "Backspace") && unlocked) start(wells.slice(box_.r0, box_.r1 + 1).map(() => cols.slice(box_.c0, box_.c1 + 1).map(() => "")), box_.r0, box_.c0);
     else if (e.key.length === 1 && !e.metaKey && !e.ctrlKey) { if (editable(c)) setEdit(e.key); else return; }
     else return;
     e.preventDefault();
+  };
+  const onCopy = (e) => {
+    if (edit !== null) return; // copying inside the cell being typed is the browser's job
+    e.clipboardData.setData("text/plain", blockText()); e.preventDefault();
+    setMsg(`Copied ${(box_.r1 - box_.r0 + 1) * (box_.c1 - box_.c0 + 1)} cell${multi ? "s" : ""}.`);
   };
   const onPaste = (e) => {
     const t = e.clipboardData.getData("text");
     if (edit !== null && !/[\t\n]/.test(t.replace(/\r?\n$/, ""))) return; // a plain value pasted inside the cell being typed
     e.preventDefault(); setEdit(null);
     const grid = t.replace(/\r?\n$/, "").split(/\r?\n/).map((l) => l.split("\t"));
-    start(grid);
+    start(grid, box_.r0, box_.c0);
     keep();
   };
 
@@ -155,17 +173,23 @@ export default function BoxList({ box, unlocked, act, reload, sel, onSelect }) {
       </div>
       {tubesOn && unlocked && <div className="flag">Tube column is editable. Changing or pasting barcodes changes which tube is recorded in each position, and cannot be undone here.</div>}
       {msg && <div className={`flag ${/^(Changed|Undone)/.test(msg) ? "good" : ""}`} onClick={() => setMsg("")}>{msg}</div>}
-      <div className="sheetwrap listwrap" ref={wrap} tabIndex={0} onKeyDown={onKey} onPaste={onPaste}>
+      <div className="sheetwrap listwrap" ref={wrap} tabIndex={0} onKeyDown={onKey} onPaste={onPaste} onCopy={onCopy} onMouseUp={() => { drag.current = false; }} onMouseLeave={() => { drag.current = false; }}>
         <table className="table sheet">
           <thead><tr>{cols.map((c) => <th key={c.key}>{c.label}{c.protect && <span className="lockmark" title="protected"> ·</span>}</th>)}</tr></thead>
           <tbody>
-            {wells.map((w) => (
-              <tr key={w} className={w === sel ? "cur" : ""}>
+            {wells.map((w, ri) => (
+              <tr key={w} className={w === sel && !multi ? "cur" : ""}>
                 {cols.map((c, j) => {
-                  const here = w === sel && j === col;
+                  const here = w === sel && j === col, inb = multi && inBlock(ri, j);
                   return (
-                    <td key={c.key} className={`${c.protect ? "prot " : ""}${c.key === "well" ? "mono " : ""}${c.wide ? "wide " : ""}${here ? "here" : ""}`} title={text(w, c)}
-                        onClick={() => { if (edit !== null && !here) commit(0, 0); onSelect(w); setCol(j); keep(); }}
+                    <td key={c.key} className={`${c.protect ? "prot " : ""}${c.key === "well" ? "mono " : ""}${c.wide ? "wide " : ""}${here ? "here" : ""}${inb ? " inblock" : ""}`} title={text(w, c)}
+                        onMouseDown={(e) => {
+                          if (e.button !== 0 || (here && edit !== null)) return;
+                          if (edit !== null) commit(0, 0);
+                          if (e.shiftKey) setAnchor(anchor || { r: row, c: col }); else setAnchor(null);
+                          onSelect(w); setCol(j); drag.current = !e.shiftKey; keep();
+                        }}
+                        onMouseOver={() => { if (drag.current && (w !== sel || j !== col)) { setAnchor((x) => x || { r: row, c: col }); onSelect(w); setCol(j); } }}
                         onDoubleClick={() => editable(c) && setEdit(text(w, c))}>
                       {here && edit !== null
                         ? <input autoFocus value={edit} onChange={(e) => setEdit(e.target.value)} onKeyDown={onKey} />
