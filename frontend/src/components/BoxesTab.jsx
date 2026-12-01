@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import WellGrid from "./WellGrid";
+import BoxList from "./BoxList";
 import ImportPanel from "./ImportPanel";
 import { useAsk } from "./Ask";
 import { BoxIcon, FolderIcon, GridIcon, ListIcon, LockIcon, PlusIcon, UnlockIcon } from "./Icons";
@@ -201,6 +202,7 @@ function BoxView({ code, focus, onBack, act, onChanged }) {
   const [name, setName] = useState("");
   const [place, setPlace] = useState("");
   const [last, setLast] = useState("");
+  const [view, setView] = useState("grid"); // the plate map, or a spreadsheet-style list of the positions
   const [unlocked, setUnlocked] = useState(false); // tubes can only be moved, added or removed while unlocked
   const [folders, setFolders] = useState([]);
   useEffect(() => { api.folders().then((r) => setFolders(r.folders)).catch(() => {}); }, []);
@@ -232,10 +234,15 @@ function BoxView({ code, focus, onBack, act, onChanged }) {
         <button className={unlocked ? "primary" : ""} title={unlocked ? "Lock to prevent accidental changes" : "Unlock to move, add or remove tubes"} onClick={() => setUnlocked(!unlocked)}>
           {unlocked ? <UnlockIcon size={16} /> : <LockIcon size={16} />} {unlocked ? "Unlocked: lock" : "Locked: unlock to rearrange"}
         </button>
+        <span className="seg" role="group" aria-label="Box view">
+          <button className={view === "grid" ? "on" : ""} title="Plate map" onClick={() => setView("grid")}><GridIcon size={16} /></button>
+          <button className={view === "list" ? "on" : ""} title="List, for editing like a spreadsheet" onClick={() => setView("list")}><ListIcon size={16} /></button>
+        </span>
         <small className="muted mono">{box.linked ? box.barcode : "Listed in a spreadsheet: no rack has been scanned for it yet"}</small>
       </div>
       <datalist id="folders">{folders.map((f) => <option key={f} value={f} />)}</datalist>
-      <div className="rackcols boxcols">
+      {view === "list" && <BoxList box={box} unlocked={unlocked} act={act} sel={sel} onSelect={setSel} reload={() => { load(); onChanged(); }} />}
+      {view === "grid" && <div className="rackcols boxcols">
         <div className="wells card" style={{ "--cols": box.cols, "--rows": box.rows }}>
           <WellGrid letters={box.rows} numbers={box.cols} sel={sel} onSelect={setSel} onMove={unlocked ? moveTube : undefined} cell={(well) => {
             const s = at[well];
@@ -255,7 +262,7 @@ function BoxView({ code, focus, onBack, act, onChanged }) {
           )}
           {stock ? <StockPanel key={stock.id} stock={stock} act={act} onSaved={load} unlocked={unlocked} /> : <p className="muted">{sel ? `${sel} is empty.${unlocked ? "" : " Unlock the box to put a tube here."}` : "Click a position."}</p>}
         </div>
-      </div>
+      </div>}
     </div>
   );
 }
