@@ -216,6 +216,7 @@ function BoxView({ code, focus, onBack, act, onChanged }) {
     const i = all.indexOf(from);
     return all.slice(i + 1).find((w) => !at[w]) || all.find((w) => !at[w]) || from;
   };
+  const moveTube = (from, to) => { const t = at[from]; if (t && !at[to]) act(api.editStock(t.id, { well: to })).then((r) => { if (r) { setSel(to); load(); onChanged(); } }); };
   const putTube = (code) => act(api.putTube(box.barcode, sel, code)).then((r) => { if (r) { setLast(`${sel}: ${r.action}`); load(); onChanged(); setSel(nextEmpty(sel)); } });
   return (
     <div>
@@ -232,9 +233,9 @@ function BoxView({ code, focus, onBack, act, onChanged }) {
       <datalist id="folders">{folders.map((f) => <option key={f} value={f} />)}</datalist>
       <div className="rackcols boxcols">
         <div className="wells" style={{ aspectRatio: (box.cols + 1) / (box.rows + 1), maxWidth: `calc((100dvh - 250px) * ${(box.cols + 1) / (box.rows + 1)})` }}>
-          <WellGrid letters={box.rows} numbers={box.cols} sel={sel} onSelect={setSel} cell={(well) => {
+          <WellGrid letters={box.rows} numbers={box.cols} sel={sel} onSelect={setSel} onMove={moveTube} cell={(well) => {
             const s = at[well];
-            return { cls: s ? (s.barcode ? "ok" : "suspect") : "empty", title: s ? s.label || s.barcode : "empty", text: s ? (s.label || s.barcode || "").slice(0, 6) : "·" };
+            return { movable: !!s, empty: !s, cls: s ? (s.barcode ? "ok" : "suspect") : "empty", title: s ? s.label || s.barcode : "empty", text: s ? (s.label || s.barcode || "").slice(0, 6) : "·" };
           }} />
         </div>
         <div className="side">

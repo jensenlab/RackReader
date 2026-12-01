@@ -107,3 +107,4 @@ aside li.sel { border-color:var(--accent); } aside small { color:var(--muted); }
 .tiles li.sel { background:var(--accent-soft, #2d4a8a55); border-color:var(--accent); } .list tbody tr.sel { background:var(--accent-soft, #2d4a8a55); }
 .rename { font:inherit; font-weight:600; width:100%; padding:1px 4px; } .menu.ctx { z-index:20; }
 .modalbox.small { max-width:360px; }
+.wc.movable { cursor:grab; } .wc.dropover { outline:2px dashed var(--accent); outline-offset:-2px; }
