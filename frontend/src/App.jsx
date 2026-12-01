@@ -10,7 +10,8 @@ const BUSY = new Set(["scanning", "processing"]);
 
 export default function App() {
   const [scanner, setScanner] = useState(null);
-  const [scans, setScans] = useState([]);
+  const [listKey, setListKey] = useState(0); // bump to make the Saved racks list reload
+  const refreshList = useCallback(() => setListKey((k) => k + 1), []);
   const [current, setCurrent] = useState(null);
   const [dpi, setDpi] = useState(300);
   const [error, setError] = useState("");
@@ -19,7 +20,6 @@ export default function App() {
   const [viewing, setViewing] = useState(false); // a saved rack is open (rather than the list of them)
   const fileRef = useRef();
 
-  const refreshList = useCallback(() => api.scans().then(setScans).catch((e) => setError(e.message)), []);
   const open = useCallback((id) => api.scan(id).then(setCurrent).catch((e) => setError(e.message)), []);
   const show = useCallback((id) => { setTab("racks"); setViewing(true); open(id); }, [open]);
 
@@ -83,7 +83,7 @@ export default function App() {
             <RackView scan={current} onChange={(s) => { setCurrent(s); refreshList(); }} act={act} onOpenBox={(code) => { setBox({ code }); setTab("boxes"); }} />
           </section>
         </main>
-      ) : <SavedRacks scans={scans} currentId={current?.id} onOpen={show} />)}
+      ) : <SavedRacks reloadKey={listKey} act={act} currentId={current?.id} onOpen={show} />)}
       {tab === "table" && <SheetTab act={act} onOpenBox={(code, well) => { setBox({ code, well }); setTab("boxes"); }} />}
       {tab === "boxes" && <BoxesTab open={box} setOpen={setBox} act={act} />}
       {tab === "settings" && <SettingsTab act={act} />}

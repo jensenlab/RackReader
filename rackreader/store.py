@@ -31,6 +31,9 @@ class Store:
         self._lock = threading.Lock()
         with self._conn() as c:
             c.executescript(SCHEMA)
+            if "box_code" not in {r[1] for r in c.execute("PRAGMA table_info(scans)")}:
+                c.execute("ALTER TABLE scans ADD COLUMN box_code TEXT")  # kept in step by update(); lets the list search and sort in SQL
+            c.execute(self.BOX_CODE + " WHERE box_code IS NULL")
 
     @contextmanager
     def _conn(self):
@@ -42,6 +45,8 @@ class Store:
                 yield c
         finally:
             c.close()
+
+    BOX_CODE = "UPDATE scans SET box_code = COALESCE(NULLIF(json_extract(edits, '$.box_code'), ''), json_extract(result, '$.box_code'), '')"
 
     def _row(self, r):
         if r is None:
@@ -64,25 +69,38 @@ class Store:
         cols = ", ".join(f"{k}=?" for k in fields)
         with self._lock, self._conn() as c:
             c.execute(f"UPDATE scans SET {cols} WHERE id=?", (*fields.values(), sid))
+            if "result" in fields or "edits" in fields:
+                c.execute(self.BOX_CODE + " WHERE id=?", (sid,))
 
     def get(self, sid):
         with self._conn() as c:
             return self._row(c.execute("SELECT * FROM scans WHERE id=?", (sid,)).fetchone())
 
-    def list(self, limit=50, state=None):
-        q, args = "SELECT id, created, state, dpi, source, error, confirmed, confirmed_by, pushed, result FROM scans", []
+    SORTS = {"created": "created", "box_code": "box_code COLLATE NOCASE", "state": "state", "confirmed_by": "confirmed_by COLLATE NOCASE"}
+
+    def list(self, limit=50, state=None, offset=0, q="", sort="created", desc=True):
+        """One page of scans plus the total that match (``q``: every word in the rack barcode, state, who confirmed or date)."""
+        where, args = [], []
         if state:
-            q, args = q + " WHERE state=?", [state]
+            where.append("state=?")
+            args.append(state)
+        for w in q.lower().split():
+            where.append("lower(coalesce(box_code,'') || ' ' || state || ' ' || coalesce(confirmed_by,'') || ' ' || created) LIKE ?")
+            args.append(f"%{w}%")
+        cond = (" WHERE " + " AND ".join(where)) if where else ""
+        order = self.SORTS.get(sort, "created") + (" DESC" if desc else "") + ", created DESC"
         with self._conn() as c:
-            rows = c.execute(q + " ORDER BY created DESC LIMIT ?", (*args, limit)).fetchall()
-        out = []
+            total = c.execute("SELECT count(*) FROM scans" + cond, args).fetchone()[0]
+            rows = c.execute("SELECT id, created, state, dpi, source, error, confirmed, confirmed_by, pushed, box_code, "
+                             "json_extract(result, '$.counts') AS counts FROM scans" + cond + f" ORDER BY {order} LIMIT ? OFFSET ?",
+                             (*args, limit, offset)).fetchall()
+        items = []
         for r in rows:
             d = dict(r)
-            res = json.loads(d.pop("result")) if d["result"] else {}
-            d["box_code"] = res.get("box_code", "")
-            d["counts"] = res.get("counts", {})
-            out.append(d)
-        return out
+            d["counts"] = json.loads(d["counts"]) if d["counts"] else {}
+            d["box_code"] = d["box_code"] or ""
+            items.append(d)
+        return {"items": items, "total": total}
 
     def image_path(self, sid, suffix=".png") -> Path:
         return self.images / f"{sid}{suffix}"

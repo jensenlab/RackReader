@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { useEffect, useState } from "react";
+import { api } from "../api";
 
 // What each state means, in the order a rack goes through them.
 export const STATES = {
@@ -9,36 +10,35 @@ export const STATES = {
   failed: ["Failed", "The scan or the read failed; open it to see why", "unreadable"],
 };
 const PAGE = 15;
-const stateLabel = (s) => STATES[s]?.[0] || s;
 
 export function StateChip({ state }) {
   const [label, why, tone] = STATES[state] || [state, "", ""];
   return <span className={`chip ${tone}`} title={why}>{label}</span>;
 }
 
-// Every rack scanned or opened from an image. Search, filter by state, sort by any column, and page through.
-export default function SavedRacks({ scans, currentId, onOpen }) {
+// Every rack scanned or opened from an image. The server searches, filters, sorts and pages, so thousands of racks stay quick.
+export default function SavedRacks({ reloadKey, act, currentId, onOpen }) {
   const [q, setQ] = useState("");
   const [state, setState] = useState("");
-  const [sort, setSort] = useState({ key: "created", dir: -1 });
+  const [sort, setSort] = useState({ key: "created", dir: "desc" });
   const [page, setPage] = useState(0);
+  const [data, setData] = useState({ items: [], total: 0 });
+  const [loaded, setLoaded] = useState(false);
 
-  const rows = useMemo(() => {
-    const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-    const val = (s, k) => (k === "box_code" ? s.box_code || "" : k === "state" ? stateLabel(s.state) : s.created);
-    const r = scans.filter((s) => (!state || s.state === state)
-      && words.every((w) => `${s.box_code || ""} ${stateLabel(s.state)} ${new Date(s.created).toLocaleString()} ${s.confirmed_by || ""}`.toLowerCase().includes(w)));
-    return r.sort((a, b) => sort.dir * String(val(a, sort.key)).localeCompare(String(val(b, sort.key)), undefined, { numeric: true }));
-  }, [scans, q, state, sort]);
+  useEffect(() => {
+    const t = setTimeout(() => act(api.scans({ q, state, sort: sort.key, dir: sort.dir, limit: PAGE, offset: page * PAGE }))
+      .then((r) => { if (r) { setData(r); setLoaded(true); } }), q ? 200 : 0);
+    return () => clearTimeout(t);
+  }, [q, state, sort, page, reloadKey, act]);
 
-  const pages = Math.max(1, Math.ceil(rows.length / PAGE));
-  const at = Math.min(page, pages - 1);
+  const pages = Math.max(1, Math.ceil(data.total / PAGE));
   const head = (key, label) => (
-    <th className="click" onClick={() => { setSort((s) => ({ key, dir: s.key === key ? -s.dir : key === "created" ? -1 : 1 })); setPage(0); }}>
-      {label}{sort.key === key ? (sort.dir > 0 ? " ▲" : " ▼") : ""}
+    <th className="click" onClick={() => { setSort((s) => ({ key, dir: s.key === key ? (s.dir === "asc" ? "desc" : "asc") : key === "created" ? "desc" : "asc" })); setPage(0); }}>
+      {label}{sort.key === key ? (sort.dir === "asc" ? " ▲" : " ▼") : ""}
     </th>
   );
-  if (!scans.length) return <p className="muted">No racks yet. Use “Scan rack” or “Open image…” at the top.</p>;
+  const filtered = q || state;
+  if (loaded && !data.total && !filtered) return <p className="muted">No racks yet. Use “Scan rack” or “Open image…” at the top.</p>;
   return (
     <div>
       <div className="bar">
@@ -51,9 +51,9 @@ export default function SavedRacks({ scans, currentId, onOpen }) {
         </label>
       </div>
       <table className="list">
-        <thead><tr>{head("box_code", "Rack barcode")}{head("state", "State")}{head("created", "Scanned")}<th>Confirmed by</th></tr></thead>
+        <thead><tr>{head("box_code", "Rack barcode")}{head("state", "State")}{head("created", "Scanned")}{head("confirmed_by", "Confirmed by")}</tr></thead>
         <tbody>
-          {rows.slice(at * PAGE, (at + 1) * PAGE).map((s) => (
+          {data.items.map((s) => (
             <tr key={s.id} className={s.id === currentId ? "cur" : ""} onClick={() => onOpen(s.id)}>
               <td className="mono">{s.box_code || "(no box code)"}</td>
               <td><StateChip state={s.state} /></td>
@@ -63,13 +63,13 @@ export default function SavedRacks({ scans, currentId, onOpen }) {
           ))}
         </tbody>
       </table>
-      {rows.length === 0 && <p className="muted">No racks match.</p>}
-      <div className="bar pager">
-        <span className="muted">{rows.length} rack{rows.length === 1 ? "" : "s"}{rows.length !== scans.length && ` of ${scans.length}`}</span>
+      {loaded && data.total === 0 && <p className="muted">No racks match.</p>}
+      <div className="bar pager" style={{ visibility: loaded ? "visible" : "hidden" }}>
+        <span className="muted">{data.total} rack{data.total === 1 ? "" : "s"}{filtered && " match"}</span>
         <span className="grow" />
-        <button disabled={at === 0} onClick={() => setPage(at - 1)}>← Newer</button>
-        <span>Page {at + 1} of {pages}</span>
-        <button disabled={at >= pages - 1} onClick={() => setPage(at + 1)}>Older →</button>
+        <button disabled={page === 0} onClick={() => setPage(page - 1)}>← Newer</button>
+        <span>Page {page + 1} of {pages}</span>
+        <button disabled={page >= pages - 1} onClick={() => setPage(page + 1)}>Older →</button>
       </div>
     </div>
   );

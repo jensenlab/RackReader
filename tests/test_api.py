@@ -49,7 +49,8 @@ def test_edit_expected_confirm_export(client, scan_id):
     assert csv.text.startswith("rack_barcode,well,tube_barcode")
     assert client.get(f"/api/scans/{scan_id}/export.json").json()["schema"] == "rackreader.rack/1"
     assert client.patch(f"/api/scans/{scan_id}/wells/A1", json={"empty": True}).status_code == 409
-    assert client.get("/api/scans").json()[0]["id"] == scan_id
+    page = client.get("/api/scans").json()
+    assert page["items"][0]["id"] == scan_id and page["total"] >= 1
 
 
 def test_bad_upload(client):
@@ -121,3 +122,20 @@ def test_table_endpoints(client):
     assert client.put(f"/api/catalog/stocks/{sid}", json={"box": ""}).json()["rack"] is None
     t = client.get("/api/catalog/stocks").json()
     assert "Media" in t["columns"] and any(s["id"] == sid for s in t["stocks"])
+
+
+def test_scan_list_pages_searches_and_sorts(tmp_path):
+    from rackreader.store import Store
+    st = Store(tmp_path)
+    for i in range(30):
+        sid = st.create(300, "t", state="review")
+        st.update(sid, result={"box_code": f"BOX{i:02d}", "counts": {"ok": i}})
+    st.update(sid, state="confirmed", confirmed_by="ana")
+    st.update(sid, edits={"box_code": "FIXED"})            # an edited rack barcode wins over the read one
+    page = st.list(limit=10)
+    assert page["total"] == 30 and len(page["items"]) == 10
+    assert len(st.list(limit=10, offset=20)["items"]) == 10 and st.list(limit=10, offset=30)["items"] == []
+    assert [x["box_code"] for x in st.list(q="fixed")["items"]] == ["FIXED"]
+    assert st.list(q="ana", state="confirmed")["total"] == 1 and st.list(state="failed")["total"] == 0
+    asc = st.list(limit=3, sort="box_code", desc=False)["items"]
+    assert [x["box_code"] for x in asc] == ["BOX00", "BOX01", "BOX02"]
