@@ -46,7 +46,7 @@ attaches each tube's barcode to the position it sits in. Stock lists of containe
 - **Table** is a spreadsheet of all stocks with a search box on top (scan a tube barcode, or type a name, strain, media; every word must
   match somewhere). Click a cell to edit it (name, box, position, any column), click a header to sort, type under
   a header to filter, add or delete rows.
-- **Tubes move.** Before you confirm a scan, the Scan tab shows what will change in the inventory: tubes moved inside the box, moved in
+- **Tubes move.** Before you confirm a scan, the Saved racks tab shows what will change in the inventory: tubes moved inside the box, moved in
   from another box, new tubes, tubes no longer in the box. Confirming records every tube at the position the scan found it (a tube is in
   one place at a time; a tube that left the box keeps its record but has no box). Export it all as CSV.
 
