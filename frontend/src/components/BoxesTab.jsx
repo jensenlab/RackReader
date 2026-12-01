@@ -236,7 +236,7 @@ function BoxView({ code, focus, onBack, act, onChanged }) {
       </div>
       <datalist id="folders">{folders.map((f) => <option key={f} value={f} />)}</datalist>
       <div className="rackcols boxcols">
-        <div className="wells card" style={{ "--ar": (box.cols * 40 + 18) / (box.rows * 40 + 16) }}>
+        <div className="wells card" style={{ "--cols": box.cols, "--rows": box.rows }}>
           <WellGrid letters={box.rows} numbers={box.cols} sel={sel} onSelect={setSel} onMove={unlocked ? moveTube : undefined} cell={(well) => {
             const s = at[well];
             return { movable: !!s, empty: !s, cls: s ? (s.barcode ? "ok" : "suspect") : "empty", title: s ? s.label || s.barcode : "empty", text: s ? (s.label || s.barcode || "").slice(0, 6) : "·" };

@@ -151,3 +151,10 @@ button, .btn, input, select, textarea { font-size:13px; line-height:20px; } .chi
 /* square wells: the grid's shape is cols x rows of equal cells plus the label row and column, sized by the available height */
 .boxview .boxcols .wells { aspect-ratio:auto; width:fit-content; max-width:calc(100vw - 420px); display:flex; }
 .boxview .boxcols .wells .wgrid { height:100%; width:auto; aspect-ratio:var(--ar, 1.3); max-width:100%; }
+
+/* square wells at any window size: the cell is the smaller of what the width and the height allow */
+.boxview .rackcols.boxcols { grid-template-columns:minmax(0,1fr) minmax(300px,420px); }
+.boxview .boxcols .wells { width:auto; max-width:none; aspect-ratio:auto; container-type:size; display:block; }
+.boxview .boxcols .wells .wgrid { --cell:min(calc((100cqw - 34px) / var(--cols)), calc((100cqh - 34px) / var(--rows)));
+  height:auto; width:auto; aspect-ratio:auto; max-width:none; justify-content:start; align-content:start;
+  grid-template-columns:18px repeat(var(--cols), var(--cell)) !important; grid-template-rows:16px repeat(var(--rows), var(--cell)) !important; }

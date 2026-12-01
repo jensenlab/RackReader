@@ -6,7 +6,7 @@ export default function WellGrid({ letters = 8, numbers = 12, cell, sel, onSelec
   const [over, setOver] = useState("");
   const L = Array.from({ length: letters }, (_, i) => String.fromCharCode(65 + i));
   return (
-    <div className="wgrid" style={{ gridTemplateColumns: `18px repeat(${numbers}, minmax(0, 1fr))`, gridTemplateRows: `16px repeat(${letters}, minmax(0, 1fr))` }}>
+    <div className="wgrid" style={{ "--n": numbers, "--l": letters, gridTemplateColumns: `18px repeat(${numbers}, minmax(0, 1fr))`, gridTemplateRows: `16px repeat(${letters}, minmax(0, 1fr))` }}>
       <span />
       {Array.from({ length: numbers }, (_, j) => <b key={j}>{j + 1}</b>)}
       {L.map((l) => [
