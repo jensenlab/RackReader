@@ -1,9 +1,11 @@
 import { useMemo, useRef, useState } from "react";
 import { api } from "../api";
+import { useAsk } from "./Ask";
 import { cellBody, cellValue, dataColumns, shortCode } from "../sheet";
 
 // The List view of one box: a row for every position in a fixed order, edited like a spreadsheet.
-// Position and Tube are protected (they say where a tube is); everything else can be typed or pasted over.
+// Typing or pasting stages changes (highlighted) and the Save button commits them, like the Save in the grid view's side panel.
+// The lock only guards where tubes are: Position never changes here, and the Tube column is editable only while the box is unlocked.
 export default function BoxList({ box, unlocked, act, reload, sel, onSelect }) {
   const wells = useMemo(() => {
     const all = [];
@@ -21,15 +23,17 @@ export default function BoxList({ box, unlocked, act, reload, sel, onSelect }) {
   const [anchor, setAnchor] = useState(null); // other corner of a highlighted block of cells: {r, c}; null = just the current cell
   const drag = useRef(false); // the mouse button is down on the list, so moving over cells extends the block
   const [edit, setEdit] = useState(null);        // text being typed into the current cell
-  const [tubesOn, setTubesOn] = useState(false); // allow changing which tube is where
-  const [paste, setPaste] = useState(null);      // a pending paste waiting for approval: {changes, error, ...}
-  const [undo, setUndo] = useState(null);
+  const [pending, setPending] = useState({});  // unsaved changes: {well: {columnKey: new text}}
+  const [ask, askDialog] = useAsk();
   const [msg, setMsg] = useState("");
   const wrap = useRef();
 
   const row = Math.max(0, wells.indexOf(sel));
-  const text = (w, c) => { const s = at[w]; return c.key === "well" ? w : s ? String(cellValue(s, c.key)) : ""; };
-  const editable = (c) => unlocked && (c.protect === "tube" ? tubesOn : !c.protect);
+  const stored = (w, c) => { const s = at[w]; return c.key === "well" ? w : s ? String(cellValue(s, c.key)) : ""; };
+  const text = (w, c) => pending[w]?.[c.key] ?? stored(w, c);
+  const editable = (c) => c.protect === "tube" ? unlocked : !c.protect;
+  const dirtyCount = Object.values(pending).reduce((n, o) => n + Object.keys(o).length, 0);
+  const tubeCount = Object.values(pending).reduce((n, o) => n + ("barcode" in o ? 1 : 0), 0);
   const go = (dr, dc, extend) => {
     if (extend) setAnchor(anchor || { r: row, c: col }); else setAnchor(null);
     onSelect(wells[Math.min(wells.length - 1, Math.max(0, row + dr))]); setCol(Math.min(cols.length - 1, Math.max(0, col + dc)));
@@ -61,62 +65,68 @@ export default function BoxList({ box, unlocked, act, reload, sel, onSelect }) {
       t.cells.forEach((v, j) => {
         const c = cols[t.c0 + j];
         if (c.protect === "position") { changes.error = "Positions cannot be changed here."; }
-        else changes.push({ well: t.well, c, old: text(t.well, c), val: v.replace(/\r$/, ""), tube: c.protect === "tube" });
+        else changes.push({ well: t.well, c, old: stored(t.well, c), val: v.replace(/\r$/, ""), tube: c.protect === "tube" });
       });
     }
     if (changes.error) return { error: changes.error };
     const tube = changes.some((x) => x.tube);
-    if (tube && !tubesOn) return { error: "This paste includes the Tube column, which is protected. Turn on “Allow changing tubes” first." };
-    const real = changes.filter((x) => x.old !== x.val);
-    return { changes: real, same: changes.length - real.length, tube, overwrite: real.filter((x) => x.old).length, cols: [...new Set(changes.map((x) => x.c.label))], span: byPosition ? "the listed positions" : `${targets[0].well}–${targets.at(-1).well}` };
+    if (tube && !unlocked) return { error: "The Tube column says where each tube is, so it can only change while the box is unlocked." };
+    return { changes, tube };
   };
 
   const start = (grid, r0 = row, c0 = col) => {
     setMsg("");
-    if (!unlocked) { setMsg("The box is locked. Unlock it to edit."); return; }
     const p = plan(grid, r0, c0);
-    if (p.error) setMsg(p.error);
-    else if (!p.changes.length) setMsg("Nothing to change: the pasted values are the same as what is there.");
-    else setPaste(p);
+    if (p.error) { setMsg(p.error); return; }
+    setPending((cur) => {
+      const next = { ...cur };
+      for (const x of p.changes) {
+        const o = { ...(next[x.well] || {}) };
+        if (x.val === x.old) delete o[x.c.key]; else o[x.c.key] = x.val;
+        if (Object.keys(o).length) next[x.well] = o; else delete next[x.well];
+      }
+      return next;
+    });
   };
 
-  // ---- writing the changes
-  const apply = async (p) => {
-    setPaste(null); setMsg("");
-    const failed = [], before = [], made = [];
+  // ---- saving the staged changes
+  const flat = () => Object.entries(pending).flatMap(([well, o]) => Object.entries(o).map(([key, val]) => ({ well, c: cols.find((c) => c.key === key), val, tube: key === "barcode" })));
+  const save = async () => {
+    const changes = flat();
+    if (tubeCount && !(await ask(`This changes which tube is recorded in ${tubeCount} position${tubeCount === 1 ? "" : "s"}. Save?`, "Save"))) return;
+    setMsg("");
+    const failed = {};
     let cur = at;
     try {
-      const tubes = p.changes.filter((x) => x.tube);
+      const tubes = changes.filter((x) => x.tube);
       for (const x of tubes) {
-        const s = cur[x.well];
-        const r = await (s ? api.editStock(s.id, { barcode: x.val }) : api.putTube(box.barcode, x.well, x.val));
-        if (!r) return;
+        try {
+          const s = cur[x.well];
+          await (s ? api.editStock(s.id, { barcode: x.val }) : api.putTube(box.barcode, x.well, x.val));
+        } catch (e) { (failed[x.well] ||= []).push(`${x.well}: ${e.message}`); }
       }
       if (tubes.length) { const fresh = await api.box(box.barcode); cur = Object.fromEntries(fresh.stocks.map((s) => [s.well, s])); }
       const by = {};
-      p.changes.filter((x) => !x.tube).forEach((x) => (by[x.well] ||= []).push(x));
+      changes.filter((x) => !x.tube).forEach((x) => (by[x.well] ||= []).push(x));
       for (const [w, list] of Object.entries(by)) {
-        let s = cur[w], body = { attributes: { ...(s?.attributes || {}) }, description: s?.description || "" };
+        const s = cur[w];
+        const body = { attributes: { ...(s?.attributes || {}) }, description: s?.description || "" };
         for (const x of list) {
           const b = cellBody({ attributes: body.attributes }, x.c.key, x.val);
           if (b.attributes) body.attributes = b.attributes; else body.description = x.val;
         }
         try {
-          if (s) { before.push({ id: s.id, attributes: s.attributes, description: s.description }); await api.editStock(s.id, body); }
-          else made.push((await api.addStock({ name: "", ...body, box: box.barcode, well: w })).id);
-        } catch (e) { failed.push(`${w}: ${e.message}`); }
+          if (s) await api.editStock(s.id, body);
+          else await api.addStock({ name: "", ...body, box: box.barcode, well: w });
+        } catch (e) { (failed[w] ||= []).push(`${w}: ${e.message}`); }
       }
-    } catch (e) { failed.push(e.message); }
-    setUndo(!p.tube && (before.length || made.length) ? { before, made } : null);
-    setMsg(failed.length ? `Some changes were not saved: ${failed.join("; ")}` : `Changed ${p.changes.length} cell${p.changes.length === 1 ? "" : "s"}.${p.tube ? " Tube changes cannot be undone here." : ""}`);
+    } catch (e) { setMsg(e.message === "OFFLINE" ? "" : e.message); return; }
+    setPending((cur) => Object.fromEntries(Object.entries(cur).filter(([w]) => failed[w])));
+    const bad = Object.values(failed).flat();
+    setMsg(bad.length ? `Some changes were not saved (still highlighted): ${bad.join("; ")}` : `Saved ${changes.length} change${changes.length === 1 ? "" : "s"}.`);
     reload();
   };
-  const undoLast = async () => {
-    const u = undo; setUndo(null);
-    for (const b of u.before) await api.editStock(b.id, { attributes: b.attributes, description: b.description });
-    for (const id of u.made) await api.deleteStock(id);
-    setMsg("Undone."); reload();
-  };
+  const discard = () => { setPending({}); setMsg(""); setEdit(null); };
 
   const commit = (dr, dc) => {
     if (edit !== null) {
@@ -139,8 +149,8 @@ export default function BoxList({ box, unlocked, act, reload, sel, onSelect }) {
     else if (e.key === "ArrowRight") go(0, 1, ext); else if (e.key === "ArrowLeft") go(0, -1, ext);
     else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "a") { setAnchor({ r: 0, c: 0 }); onSelect(wells.at(-1)); setCol(cols.length - 1); }
     else if (e.key === "Tab") go(0, e.shiftKey ? -1 : 1);
-    else if (e.key === "Enter" || e.key === "F2") { if (editable(c)) setEdit(text(sel, c)); else if (unlocked) setMsg(`${c.label} is protected.`); }
-    else if ((e.key === "Delete" || e.key === "Backspace") && unlocked) start(wells.slice(box_.r0, box_.r1 + 1).map(() => cols.slice(box_.c0, box_.c1 + 1).map(() => "")), box_.r0, box_.c0);
+    else if (e.key === "Enter" || e.key === "F2") { if (editable(c)) setEdit(text(sel, c)); else setMsg(c.protect === "tube" ? "Unlock the box to change tubes." : "Positions cannot be changed here."); }
+    else if ((e.key === "Delete" || e.key === "Backspace") && box_.c1 >= 2) { const c0 = Math.max(box_.c0, unlocked ? 1 : 2); start(wells.slice(box_.r0, box_.r1 + 1).map(() => cols.slice(c0, box_.c1 + 1).map(() => "")), box_.r0, c0); }
     else if (e.key.length === 1 && !e.metaKey && !e.ctrlKey) { if (editable(c)) setEdit(e.key); else return; }
     else return;
     e.preventDefault();
@@ -161,18 +171,16 @@ export default function BoxList({ box, unlocked, act, reload, sel, onSelect }) {
 
   return (
     <div className="boxlist">
+      {askDialog}
       <div className="bar">
-        <span className="muted">{unlocked ? "Click a cell, type to edit, or paste from a spreadsheet. Tab and Enter move on; Esc cancels." : "Locked. Unlock the box to edit; you can still click around and copy."}</span>
+        <span className="muted">Click a cell, type or paste. Changes are highlighted until you save them. Tab and Enter move on; Esc cancels.</span>
         <span className="grow" />
-        {undo && <button onClick={undoLast}>Undo last change</button>}
-        {unlocked && (
-          <label className={`check ${tubesOn ? "danger" : ""}`} title="Position and Tube say where each tube is. They rarely need to change, so they are protected unless you turn this on.">
-            <input type="checkbox" checked={tubesOn} onChange={(e) => setTubesOn(e.target.checked)} /> Allow changing tubes
-          </label>
-        )}
+        {dirtyCount > 0 && <span className="muted">{dirtyCount} unsaved change{dirtyCount === 1 ? "" : "s"}</span>}
+        <button disabled={!dirtyCount} onClick={discard}>Discard</button>
+        <button className="primary" disabled={!dirtyCount} onClick={save}>Save changes</button>
       </div>
-      {tubesOn && unlocked && <div className="flag">Tube column is editable. Changing or pasting barcodes changes which tube is recorded in each position, and cannot be undone here.</div>}
-      {msg && <div className={`flag ${/^(Changed|Undone)/.test(msg) ? "good" : ""}`} onClick={() => setMsg("")}>{msg}</div>}
+      {tubeCount > 0 && <div className="flag">{tubeCount} change{tubeCount === 1 ? "" : "s"} to which tube is in a position. Check these before saving.</div>}
+      {msg && <div className={`flag ${/^Saved/.test(msg) ? "good" : ""}`} onClick={() => setMsg("")}>{msg}</div>}
       <div className="sheetwrap listwrap" ref={wrap} tabIndex={0} onKeyDown={onKey} onPaste={onPaste} onCopy={onCopy} onMouseUp={() => { drag.current = false; }} onMouseLeave={() => { drag.current = false; }}>
         <table className="table sheet">
           <thead><tr>{cols.map((c) => <th key={c.key}>{c.label}{c.protect && <span className="lockmark" title="protected"> ·</span>}</th>)}</tr></thead>
@@ -182,7 +190,7 @@ export default function BoxList({ box, unlocked, act, reload, sel, onSelect }) {
                 {cols.map((c, j) => {
                   const here = w === sel && j === col, inb = multi && inBlock(ri, j);
                   return (
-                    <td key={c.key} className={`${c.protect ? "prot " : ""}${c.key === "well" ? "mono " : ""}${c.wide ? "wide " : ""}${here ? "here" : ""}${inb ? " inblock" : ""}`} title={text(w, c)}
+                    <td key={c.key} className={`${c.protect ? "prot " : ""}${c.key === "well" ? "mono " : ""}${c.wide ? "wide " : ""}${here ? "here" : ""}${inb ? " inblock" : ""}${pending[w]?.[c.key] !== undefined ? (c.protect ? " dirty tube" : " dirty") : ""}`} title={text(w, c)}
                         onMouseDown={(e) => {
                           if (e.button !== 0 || (here && edit !== null)) return;
                           if (edit !== null) commit(0, 0);
@@ -202,25 +210,6 @@ export default function BoxList({ box, unlocked, act, reload, sel, onSelect }) {
           </tbody>
         </table>
       </div>
-      {paste && (
-        <div className="modal" onClick={() => setPaste(null)}>
-          <div className="modalbox" onClick={(e) => e.stopPropagation()}>
-            <h3>Paste {paste.changes.length} cell{paste.changes.length === 1 ? "" : "s"}?</h3>
-            <p>Into {paste.span}, column{paste.cols.length === 1 ? "" : "s"} {paste.cols.join(", ")}.
-              {paste.overwrite > 0 && <> <b>{paste.overwrite} will replace existing values.</b></>}
-              {paste.same > 0 && <> {paste.same} already match.</>}</p>
-            {paste.tube && <div className="flag">This changes which tube is in each position and cannot be undone here.</div>}
-            <ul className="pastelist">
-              {paste.changes.slice(0, 8).map((x, i) => <li key={i}><b>{x.well}</b> {x.c.label}: {x.old ? <s>{x.old}</s> : <i>blank</i>} → {x.val || <i>blank</i>}</li>)}
-              {paste.changes.length > 8 && <li className="muted">…and {paste.changes.length - 8} more</li>}
-            </ul>
-            <div className="row">
-              <button className="primary" onClick={() => apply(paste)}>Apply</button>
-              <button onClick={() => setPaste(null)}>Cancel</button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

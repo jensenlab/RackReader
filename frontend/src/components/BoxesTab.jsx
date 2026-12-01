@@ -231,8 +231,8 @@ function BoxView({ code, focus, onBack, act, onChanged }) {
       <div className="bar">
         <label>Box name<input value={name} onChange={(e) => setName(e.target.value)} onBlur={() => name !== box.name && save({ name })} /></label>
         <label>Where it is kept (folders, like /Freezer 2/Shelf 3)<input list="folders" value={place} onChange={(e) => setPlace(e.target.value)} onBlur={() => place !== box.place && save({ place })} /></label>
-        <button className={unlocked ? "primary" : ""} title={unlocked ? "Lock to prevent accidental changes" : "Unlock to move, add or remove tubes"} onClick={() => setUnlocked(!unlocked)}>
-          {unlocked ? <UnlockIcon size={16} /> : <LockIcon size={16} />} {unlocked ? "Unlocked: lock" : "Locked: unlock to rearrange"}
+        <button className={unlocked ? "primary" : ""} title={unlocked ? "Lock to prevent accidental changes" : "Unlock to move, add or remove tubes. Editing information does not need this."} onClick={() => setUnlocked(!unlocked)}>
+          {unlocked ? <UnlockIcon size={16} /> : <LockIcon size={16} />} {unlocked ? "Unlocked: lock" : "Locked: unlock to move tubes"}
         </button>
         <span className="seg" role="group" aria-label="Box view">
           <button className={view === "grid" ? "on" : ""} title="Plate map" onClick={() => setView("grid")}><GridIcon size={16} /></button>
@@ -241,7 +241,7 @@ function BoxView({ code, focus, onBack, act, onChanged }) {
         <small className="muted mono">{box.linked ? box.barcode : "Listed in a spreadsheet: no rack has been scanned for it yet"}</small>
       </div>
       <datalist id="folders">{folders.map((f) => <option key={f} value={f} />)}</datalist>
-      {view === "list" && <BoxList box={box} unlocked={unlocked} act={act} sel={sel} onSelect={setSel} reload={() => { load(); onChanged(); }} />}
+      <div className="boxlistslot" hidden={view !== "list"}><BoxList box={box} unlocked={unlocked} act={act} sel={sel} onSelect={setSel} reload={() => { load(); onChanged(); }} /></div>
       {view === "grid" && <div className="rackcols boxcols">
         <div className="wells card" style={{ "--cols": box.cols, "--rows": box.rows }}>
           <WellGrid letters={box.rows} numbers={box.cols} sel={sel} onSelect={setSel} onMove={unlocked ? moveTube : undefined} cell={(well) => {
