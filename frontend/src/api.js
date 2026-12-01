@@ -25,7 +25,7 @@ const json = (method, body) => ({ method, headers: { "Content-Type": "applicatio
 export const api = {
   config: () => call("/config"),
   scanner: () => call("/scanner"),
-  scans: () => call("/scans"),
+  scans: () => call("/scans?limit=2000"),
   scan: (id) => call(`/scans/${id}`),
   startScan: (dpi) => call(`/scans?dpi=${dpi}`, { method: "POST" }),
   upload: (file, dpi) => {

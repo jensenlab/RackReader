@@ -151,7 +151,7 @@ def create_app(settings: Settings | None = None, scanner=None) -> FastAPI:
 
     @app.get("/api/scans")
     def list_scans(limit: int = 50, state: str | None = None):
-        return store.list(min(limit, 200), state)
+        return store.list(min(limit, 2000), state)
 
     @app.get("/api/scans/{sid}")
     def get_scan(sid: str):
