@@ -9,7 +9,7 @@ import numpy as np
 from pylibdmtx.pylibdmtx import decode as dmtx_decode
 
 from ..labware import LabwareSpec, RACK_96, name_well
-from .decode import decode_well
+from .decode import decode_well, rescue_well
 from .locate import Lattice, find_rack_window, fit_lattice
 
 # status values
@@ -40,6 +40,8 @@ class RackScan:
     lattice: dict
     wells: list
     warnings: list = field(default_factory=list)
+    turn: int = 0  # quarter turns (clockwise) applied to the scan so the holder is upright; coordinates are after it
+    view: tuple = (0, 0, 0, 0)  # (x0, y0, x1, y1) of the box in those coordinates; everything else is cropped away
 
     def counts(self) -> dict:
         return dict(Counter(w.status for w in self.wells))
@@ -77,6 +79,11 @@ def _read_well(args):
     crop, pitch, patterns = args
     d = decode_well(crop, pitch, patterns)
     return d, _texture(crop)
+
+
+def _rescue(args):
+    crop, pitch, patterns = args
+    return rescue_well(crop, pitch, patterns)
 
 
 BOX_CODE = re.compile(r"[A-Za-z0-9]{6,20}")
@@ -126,10 +133,28 @@ def normalize(gray: np.ndarray, dpi: float) -> np.ndarray:
     return cv2.resize(gray, None, fx=k, fy=k, interpolation=cv2.INTER_AREA if k < 1 else cv2.INTER_CUBIC)
 
 
+def canvas(gray: np.ndarray, dpi: float, turn: int = 0) -> np.ndarray:
+    """The scan at working resolution, turned upright (a rack laid on the glass sideways is read as is)."""
+    work = normalize(gray, dpi)
+    return np.ascontiguousarray(np.rot90(work, -turn)) if turn % 4 else work
+
+
 def read_rack(gray: np.ndarray, dpi: float, spec: LabwareSpec = RACK_96, workers: int = None) -> RackScan:
     warnings = []
     work = normalize(gray, dpi)
-    window = find_rack_window(work, 300)
+    def holder(img):
+        win = find_rack_window(img, 300)
+        if win is not None and (win[2] - win[0]) * (win[3] - win[1]) < 0.2 * img.shape[0] * img.shape[1] and min(img.shape) < 1500:
+            return None  # a tight crop of the box with no holder around it: the "opening" found is just a gap between tubes
+        return win
+
+    window = holder(work)
+    turn = 0
+    w, h = (window[2] - window[0], window[3] - window[1]) if window is not None else (work.shape[1], work.shape[0])
+    if w > 1.15 * h:
+        turn = 1  # the holder lies sideways on the glass: turn it upright before reading
+        work = canvas(gray, dpi, turn)
+        window = holder(work)
     if window is None:
         warnings.append("holder window not found; searched the whole image")
         window = (0, 0, work.shape[1], work.shape[0])
@@ -152,14 +177,20 @@ def read_rack(gray: np.ndarray, dpi: float, spec: LabwareSpec = RACK_96, workers
     patterns = tuple((t, re.compile(p)) for t, p in spec.code_patterns)
     jobs = [(_crop(work, x, y, h), pitch, patterns) for _, _, x, y in nodes]
     workers = workers or min(8, os.cpu_count() or 1)
-    if workers > 1:
-        with ProcessPoolExecutor(workers) as ex:
-            res = list(ex.map(_read_well, jobs, chunksize=4))
-    else:
-        res = [_read_well(j) for j in jobs]
-
-    textures = [t for d, t in res if d and d.valid]
-    floor = EMPTY_TEXTURE_FRACTION * float(np.median(textures)) if textures else 0.0
+    ex = ProcessPoolExecutor(workers) if workers > 1 else None
+    pmap = (lambda fn, js: list(ex.map(fn, js, chunksize=4))) if ex else (lambda fn, js: [fn(j) for j in js])
+    try:
+        res = pmap(_read_well, jobs)
+        textures = [t for d, t in res if d and d.valid]
+        floor = EMPTY_TEXTURE_FRACTION * float(np.median(textures)) if textures else 0.0
+        # a well with something in it that no ordinary variant read gets the slower rescue sweep
+        hard = [n for n, (d, t) in enumerate(res) if not (d and d.valid) and t >= floor]
+        for n, d in zip(hard, pmap(_rescue, [jobs[n] for n in hard])):
+            if d:
+                res[n] = (d, res[n][1])
+    finally:
+        if ex:
+            ex.shutdown()
     wells = []
     for (i, j, x, y), (d, tex) in zip(nodes, res):
         name = name_well(i, j, spec, rotated)
@@ -183,17 +214,44 @@ def read_rack(gray: np.ndarray, dpi: float, spec: LabwareSpec = RACK_96, workers
         warnings.append(f"mixed tube types in one rack: {sorted(types)}")
 
     wells.sort(key=lambda w: (w.well[0], int(w.well[1:])))
+    # the picture shows just the box: the holder opening plus the lattice, with a small margin
+    x0, y0, x1, y1 = window
+    m = int(0.3 * pitch)
+    xs = [lat.node(i, j) for i in (0, lat.n_cols - 1) for j in (0, lat.n_rows - 1)]
+    view = (max(min(x0, min(p[0] for p in xs) - m), 0), max(min(y0, min(p[1] for p in xs) - m), 0),
+            min(max(x1, max(p[0] for p in xs) + m), work.shape[1]), min(max(y1, max(p[1] for p in xs) + m), work.shape[0]))
     return RackScan(box_code, orientation, dpi, 300.0 / dpi,
                     dict(pitch=float(lat.pitch), angle_deg=float(lat.angle_deg), quality=float(lat.quality),
-                         origin=(float(lat.origin[0]), float(lat.origin[1]))), wells, warnings)
+                         origin=(float(lat.origin[0]), float(lat.origin[1]))), wells, warnings, turn,
+                    tuple(int(v) for v in view))
+
+
+_COLORS = {OK: (0, 200, 0), "manual": (255, 140, 40), SUSPECT: (0, 165, 255), UNREADABLE: (0, 0, 255), EMPTY: (160, 160, 160)}
+
+
+def render(gray: np.ndarray, result: dict, wells=None, rotated: bool = False) -> np.ndarray:
+    """The box alone, upright, with A1 at the top left. ``result`` is a stored RackScan dict;
+    ``wells`` (dicts with well/status/center) are drawn on it when given."""
+    img = canvas(gray, result["dpi"], result.get("turn", 0))
+    x0, y0, x1, y1 = result.get("view") or (0, 0, img.shape[1], img.shape[0])
+    if x1 <= x0 or y1 <= y0:
+        x0, y0, x1, y1 = 0, 0, img.shape[1], img.shape[0]
+    img = img[y0:y1, x0:x1]
+    if rotated:
+        img = cv2.rotate(img, cv2.ROTATE_180)
+    vis = cv2.cvtColor(img, cv2.COLOR_GRAY2BGR)
+    if wells:
+        H, W = img.shape
+        r = int(0.4 * result["lattice"]["pitch"])
+        for w in wells:
+            cx, cy = w["center"][0] - x0, w["center"][1] - y0
+            if rotated:
+                cx, cy = W - cx, H - cy
+            c, col = (int(cx), int(cy)), _COLORS.get(w["status"], (160, 160, 160))
+            cv2.circle(vis, c, r, col, max(2, r // 14))
+            cv2.putText(vis, w["well"], (c[0] - r // 2, c[1] - r - 4), cv2.FONT_HERSHEY_SIMPLEX, r / 45, col, 2)
+    return vis
 
 
 def draw_overlay(gray: np.ndarray, scan: RackScan) -> np.ndarray:
-    colors = {OK: (0, 200, 0), SUSPECT: (0, 165, 255), UNREADABLE: (0, 0, 255), EMPTY: (160, 160, 160)}
-    vis = cv2.cvtColor(normalize(gray, scan.dpi), cv2.COLOR_GRAY2BGR)
-    r = int(0.4 * scan.lattice["pitch"])
-    for w in scan.wells:
-        c = (int(w.center[0]), int(w.center[1]))
-        cv2.circle(vis, c, r, colors[w.status], max(2, r // 14))
-        cv2.putText(vis, w.well, (c[0] - r // 2, c[1] - r - 4), cv2.FONT_HERSHEY_SIMPLEX, r / 45, colors[w.status], 2)
-    return vis
+    return render(gray, scan.to_dict(), [asdict(w) for w in scan.wells], scan.orientation == "rotated_180")

@@ -69,3 +69,38 @@ def decode_well(crop: np.ndarray, pitch: float, patterns=(),
                 return Decoded(text, name, n, True, tube_type)
         suspect = suspect or Decoded(text, name, n, False)
     return suspect
+
+
+def rescue_well(crop: np.ndarray, pitch: float, patterns=(), timeout_ms: int = 400) -> "Decoded | None":
+    """Last resort for a well that has a code in it but none of the usual variants read it. Dot-peened
+    symbols (separate round dots rather than solid squares) need libdmtx told to bridge the gaps
+    between dots (``gap_size``); strong glare also needs the dots blurred into modules before
+    thresholding. Only a read that matches a known code pattern is accepted, so a hopeless well
+    can't produce a bogus code."""
+    lo, hi = int(0.22 * pitch), int(0.95 * pitch)
+
+    def attempts():
+        for f in (2, 1, 3):
+            img = _clahe(_up(crop, f)) if f > 1 else _clahe(crop)
+            for gap in (2, 4, 3):
+                yield f"gap{gap}_clahe_x{f}", img, f, gap, timeout_ms
+        up = _up(crop, 3)
+        for sigma, block, c in ((2.25, 45, -3), (3.0, 45, -3), (2.25, 61, -5)):
+            th = cv2.adaptiveThreshold(cv2.GaussianBlur(up, (0, 0), sigma), 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
+                                       cv2.THRESH_BINARY, block, c)
+            yield f"blur{sigma}_adaptive_x3", th, 3, 0, 1500
+            yield f"blur{sigma}_adaptive_x3_inv", 255 - th, 3, 0, 1500
+
+    for n, (name, img, f, gap, to) in enumerate(attempts(), 1):
+        kw = {"gap_size": gap} if gap else {}
+        r = dmtx_decode(img, max_count=1, timeout=to, min_edge=lo * f, max_edge=hi * f, **kw)
+        if not (r and r[0].data):
+            continue
+        try:
+            text = r[0].data.decode("ascii")
+        except UnicodeDecodeError:
+            continue
+        for tube_type, rx in patterns:
+            if rx.fullmatch(text):
+                return Decoded(text, "rescue_" + name, 8 + n, True, tube_type)
+    return None

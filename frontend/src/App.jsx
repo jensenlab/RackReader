@@ -55,6 +55,7 @@ export default function App() {
           {scanner ? (scanner.ready ? `Scanner ready: ${scanner.name}` : `Scanner: ${scanner.kind}`) : "Checking scanner…"}
         </span>
         <span className="grow" />
+        <ScanList scans={scans} currentId={current?.id} onOpen={open} />
         <label>DPI
           <select value={dpi} onChange={(e) => setDpi(+e.target.value)}>
             {[200, 300, 600].map((d) => <option key={d}>{d}</option>)}
@@ -71,9 +72,9 @@ export default function App() {
           <button key={k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>{l}</button>
         ))}
       </nav>
+      <div className="content">
       {tab === "scan" && (
         <main>
-          <ScanList scans={scans} currentId={current?.id} onOpen={open} />
           <section>
             {current ? <RackView scan={current} onChange={(s) => { setCurrent(s); refreshList(); }} act={act} onOpenBox={(code) => { setBox({ code }); setTab("boxes"); }} />
                      : <p className="muted">Scan a rack, open an image, or pick a saved rack.</p>}
@@ -84,6 +85,7 @@ export default function App() {
       {tab === "table" && <SheetTab act={act} onOpenBox={(code, well) => { setBox({ code, well }); setTab("boxes"); }} />}
       {tab === "boxes" && <BoxesTab open={box} setOpen={setBox} act={act} />}
       {tab === "settings" && <SettingsTab act={act} />}
+      </div>
     </div>
   );
 }

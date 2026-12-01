@@ -19,7 +19,7 @@ from .inventory import InventoryError
 from .scanner import ScannerError, get_scanner
 from .store import Store, now
 from .vision import draw_overlay, read_rack
-from .vision.pipeline import normalize
+from .vision.pipeline import canvas, normalize, render
 
 MAX_UPLOAD = 60 * 1024 * 1024
 
@@ -161,13 +161,9 @@ def create_app(settings: Settings | None = None, scanner=None) -> FastAPI:
         if not rec["image"] or not Path(rec["image"]).exists():
             raise HTTPException(404, "no image yet")
         g = cv2.imread(rec["image"], cv2.IMREAD_GRAYSCALE)
-        if overlay and rec["result"]:
-            from .vision.pipeline import RackScan, WellResult
-            r = rec["result"]
-            rack = review.effective(r, rec["edits"])
-            scan = RackScan(rack["box_code"], rack["orientation"], r["dpi"], r["work_scale"], r["lattice"],
-                            [WellResult(w["well"], w["status"], w["code"], tuple(w["center"])) for w in rack["wells"]])
-            img = draw_overlay(g, scan)
+        if rec["result"]:
+            rack = review.effective(rec["result"], rec["edits"])
+            img = render(g, rec["result"], rack["wells"] if overlay else None, rack["orientation"] == "rotated_180")
         else:
             img = normalize(g, rec["dpi"])
         if img.shape[1] > width:
@@ -182,11 +178,13 @@ def create_app(settings: Settings | None = None, scanner=None) -> FastAPI:
         w = next((w for w in rack["wells"] if w["well"] == well.upper()), None)
         if w is None or not rec["image"]:
             raise HTTPException(404, "no such well")
-        g = normalize(cv2.imread(rec["image"], cv2.IMREAD_GRAYSCALE), rec["dpi"])
+        g = canvas(cv2.imread(rec["image"], cv2.IMREAD_GRAYSCALE), rec["dpi"], rec["result"].get("turn", 0))
         h = int(0.62 * rec["result"]["lattice"]["pitch"])
         cx, cy = (int(round(v)) for v in w["center"])
         crop = g[max(cy - h, 0):cy + h, max(cx - h, 0):cx + h]
         crop = cv2.resize(crop, (size, size), interpolation=cv2.INTER_CUBIC)
+        if rack["orientation"] == "rotated_180":
+            crop = cv2.rotate(crop, cv2.ROTATE_180)  # same way up as the picture of the box
         ok, png = cv2.imencode(".png", crop)
         return Response(png.tobytes(), media_type="image/png")
 

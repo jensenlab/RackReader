@@ -1,8 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, url } from "../api";
 import WellPanel from "./WellPanel";
-
-const LETTERS = "ABCDEFGH";
+import WellGrid from "./WellGrid";
 
 export default function RackView({ scan, onChange, act, onOpenBox }) {
   const [sel, setSel] = useState("A1");
@@ -23,16 +22,17 @@ export default function RackView({ scan, onChange, act, onOpenBox }) {
     api.boxCheck(scan.id, link).then(setCheck).catch(() => setCheck(null));
   }, [scan.id, link, wantCheck, scan.rack?.wells]);
 
-  if (scan.state === "failed") return <div className="notice err">Scan failed: {scan.error}</div>;
-  if (!scan.rack) return <p className="muted">{scan.state === "scanning" ? "Scanning… the flatbed takes about a minute." : "Reading barcodes…"}</p>;
-
-  const { rack, blockers, comparison } = scan;
   const locked = scan.state === "confirmed";
   const diffBox = link || scan.rack?.box_code || "";
   useEffect(() => {
     if (locked || !scan.rack || !diffBox) { setDiff(null); return; }
     api.catalogDiff(scan.id, diffBox).then(setDiff).catch(() => setDiff(null));
   }, [scan.id, diffBox, locked, scan.rack?.wells]);
+
+  if (scan.state === "failed") return <div className="notice err">Scan failed: {scan.error}</div>;
+  if (!scan.rack) return <p className="muted">{scan.state === "scanning" ? "Scanning… the flatbed takes about a minute." : "Reading barcodes…"}</p>;
+
+  const { rack, blockers, comparison } = scan;
   const byWell = Object.fromEntries(rack.wells.map((w) => [w.well, w]));
   const verdict = comparison?.verdict || {};
   const well = byWell[sel];
@@ -45,51 +45,37 @@ export default function RackView({ scan, onChange, act, onOpenBox }) {
           <input key={rack.box_code} defaultValue={rack.box_code} disabled={locked}
                  onBlur={(e) => e.target.value !== rack.box_code && run(api.editRack(scan.id, { box_code: e.target.value }))} />
         </label>
-        <label>Orientation
-          <select value={rack.orientation} disabled={locked} onChange={(e) => run(api.editRack(scan.id, { orientation: e.target.value }))}>
-            <option value="normal">A1 top-left (normal)</option>
-            <option value="rotated_180">Loaded 180°</option>
-            {!["normal", "rotated_180"].includes(rack.orientation) && <option value={rack.orientation}>unknown: choose</option>}
-          </select>
-        </label>
         <span className="counts">{Object.entries(rack.counts).map(([k, v]) => <span key={k} className={`chip ${k}`}>{v} {k}</span>)}</span>
         <label className="chk"><input type="checkbox" checked={overlay} onChange={(e) => setOverlay(e.target.checked)} /> Overlay</label>
+        {rack.orientation === "unknown" && !locked && (
+          <span className="bad-text small">No box code found, so A1 is assumed top-left.{" "}
+            <button onClick={() => run(api.editRack(scan.id, { orientation: "rotated_180" }))}>Flip 180°</button></span>
+        )}
       </div>
 
-      <div className="cols">
-        <div>
-          <table className="grid">
-            <thead><tr><th />{Array.from({ length: 12 }, (_, j) => <th key={j}>{j + 1}</th>)}</tr></thead>
-            <tbody>
-              {[...LETTERS].map((L) => (
-                <tr key={L}>
-                  <th>{L}</th>
-                  {Array.from({ length: 12 }, (_, j) => {
-                    const w = byWell[`${L}${j + 1}`];
-                    const v = verdict[`${L}${j + 1}`]?.result;
-                    return (
-                      <td key={j} className={`${w.status} ${check && (check.missing.includes(w.well) ? "v-missing" : check.unlisted.includes(w.well) ? "v-unexpected" : "")} ${v ? "v-" + v : ""} ${sel === w.well ? "pick" : ""} ${w.flags.includes("duplicate") ? "dup" : ""}`}
-                          onClick={() => setSel(w.well)} title={`${w.well}: ${scan.names?.[w.code] || check?.names?.[w.well] || w.code || w.status}`}>
-                        {w.code ? w.code.slice(-4) : w.status === "empty" ? "·" : "?"}
-                      </td>
-                    );
-                  })}
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      <div className="rackcols">
+        <div className="pic"><img src={url.image(scan.id, overlay) + `&v=${rack.orientation}-${JSON.stringify(rack.counts)}`} alt="the box, A1 at top left" /></div>
+        <div className="wells">
+          <WellGrid sel={sel} onSelect={setSel} cell={(name) => {
+            const w = byWell[name];
+            const v = verdict[name]?.result;
+            const cls = [w.status, check && (check.missing.includes(name) ? "v-missing" : check.unlisted.includes(name) ? "v-unexpected" : ""),
+                         v ? "v-" + v : "", w.flags.includes("duplicate") ? "dup" : ""].join(" ");
+            return { cls, title: `${name}: ${scan.names?.[w.code] || check?.names?.[name] || w.code || w.status}`,
+                     text: w.code ? w.code.slice(-4) : w.status === "empty" ? "·" : "?" };
+          }} />
           <div className="legend">
             {["ok", "manual", "suspect", "unreadable", "empty"].map((s) => <span key={s} className={`chip ${s}`}>{s}</span>)}
-            <small>Cells show the last 4 digits. Red outline = duplicate code.</small>
+            <small>Last 4 digits shown. Red outline = duplicate.</small>
           </div>
-          <img className="scanimg" src={url.image(scan.id, overlay)} alt="scan" />
         </div>
 
         <div className="side">
           {well && <WellPanel scan={scan} name={scan.names?.[well.code] || check?.names?.[well.well]} well={well} verdict={verdict[well.well]} locked={locked}
                               onEdit={(body) => run(api.editWell(scan.id, well.well, body))} />}
 
-          <h3>Expected layout</h3>
+          <details className="expect">
+          <summary>Expected layout (optional)</summary>
           <textarea rows={4} placeholder={"well,code\nA1,0123456789"} value={expected} onChange={(e) => setExpected(e.target.value)} />
           <button disabled={!expected.trim()} onClick={() => run(api.setExpected(scan.id, expected))}>Compare</button>
           {comparison && (
@@ -97,6 +83,7 @@ export default function RackView({ scan, onChange, act, onOpenBox }) {
               {comparison.ok ? "Matches the expected layout." : Object.entries(comparison.summary).map(([k, v]) => `${v} ${k.replace("_", " ")}`).join(", ")}
             </p>
           )}
+          </details>
 
           <h3>Save</h3>
           {!locked && scan.box && !boxKnown && (

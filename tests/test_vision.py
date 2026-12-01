@@ -9,7 +9,8 @@ import numpy as np
 import pytest
 
 pytest.importorskip("pylibdmtx.pylibdmtx", reason="needs libdmtx (brew install libdmtx / apt install libdmtx0b)")
-from rackreader.vision import read_rack  # noqa: E402
+from rackreader.vision import read_rack
+from rackreader.vision.pipeline import render  # noqa: E402
 
 IMAGES = Path(__file__).resolve().parent.parent / "testImages"
 
@@ -44,7 +45,8 @@ def test_thermo_structure(thermo):
     assert thermo.box_code == "TS02021580"
     assert thermo.orientation == "normal"
     assert thermo.lattice["quality"] > 2
-    assert thermo.counts().get("ok", 0) >= 94
+    assert thermo.counts().get("ok", 0) == 96  # includes G2, a dot-peened code read only by the rescue pass
+    assert {w.well: w.variant for w in thermo.wells}["G2"].startswith("rescue")
     assert thermo.counts().get("suspect", 0) == 0  # a read that fails the code pattern is never silently ok
     assert all(len(c) == 10 and c.isdigit() for c in codes(thermo).values())
     assert not any("duplicate" in w.flags for w in thermo.wells)
@@ -86,3 +88,22 @@ def test_removed_tube_is_empty_not_unreadable(thermo):
     scan = read_rack(g, 300)
     assert {w.well: w.status for w in scan.wells}["C5"] == "empty"
     assert scan.counts().get("ok", 0) >= 93
+
+
+def test_any_way_up_reads_the_same_and_the_picture_is_upright():
+    """A box laid on the glass any of four ways gives the same wells, and the picture of it is always the same way up."""
+    base = gray("newTestImage.png")
+    ref = read_rack(base, 300)
+    assert ref.counts() == {"ok": 96} and ref.turn == 0
+    views = []
+    for name, rot in (("180", cv2.ROTATE_180), ("cw", cv2.ROTATE_90_CLOCKWISE), ("ccw", cv2.ROTATE_90_COUNTERCLOCKWISE)):
+        g = cv2.rotate(base, rot)
+        scan = read_rack(g, 300)
+        assert codes(scan) == codes(ref), name
+        img = render(g, scan.to_dict(), None, scan.orientation == "rotated_180")
+        views.append(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY))
+    r = render(base, ref.to_dict(), None, False)
+    assert r.shape[0] > r.shape[1]  # portrait: A-H across, 1-12 down
+    for v in views:  # same size, and the same picture as the upright one within resampling noise
+        assert v.shape == cv2.cvtColor(r, cv2.COLOR_BGR2GRAY).shape
+        assert np.abs(v.astype(float) - cv2.cvtColor(r, cv2.COLOR_BGR2GRAY)).mean() < 12

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
+import WellGrid from "./WellGrid";
 
 export default function BoxesTab({ open, setOpen, act }) {
   const [path, setPath] = useState("/");
@@ -52,25 +53,13 @@ function BoxView({ code, focus, onBack, act, onChanged }) {
         <label>Where it is kept (folders, like /Freezer 2/Shelf 3)<input value={place} onChange={(e) => setPlace(e.target.value)} onBlur={() => place !== box.place && save({ place })} /></label>
         <small className="muted mono">{box.linked ? box.barcode : "Listed in a spreadsheet: no rack has been scanned for it yet"}</small>
       </div>
-      <div className="cols">
-        <table className="grid">
-          <thead><tr><th />{Array.from({ length: box.cols }, (_, j) => <th key={j}>{j + 1}</th>)}</tr></thead>
-          <tbody>
-            {Array.from({ length: box.rows }, (_, i) => String.fromCharCode(65 + i)).map((L) => (
-              <tr key={L}><th>{L}</th>
-                {Array.from({ length: box.cols }, (_, j) => {
-                  const s = at[`${L}${j + 1}`];
-                  return (
-                    <td key={j} className={`${s ? (s.barcode ? "ok" : "suspect") : "empty"} ${sel === `${L}${j + 1}` ? "pick" : ""}`} onClick={() => setSel(`${L}${j + 1}`)}
-                        title={s ? s.name || s.barcode : "empty"}>
-                      {s ? (s.name || s.barcode || "").slice(0, 6) : "·"}
-                    </td>
-                  );
-                })}
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      <div className="rackcols boxcols">
+        <div className="wells">
+          <WellGrid letters={box.rows} numbers={box.cols} sel={sel} onSelect={setSel} cell={(well) => {
+            const s = at[well];
+            return { cls: s ? (s.barcode ? "ok" : "suspect") : "empty", title: s ? s.name || s.barcode : "empty", text: s ? (s.name || s.barcode || "").slice(0, 6) : "·" };
+          }} />
+        </div>
         <div className="side">
           <div className="legend"><span className="chip ok">tube scanned</span><span className="chip suspect">listed, not scanned</span><span className="chip">empty</span></div>
           {stock ? <StockPanel key={stock.id} stock={stock} act={act} onSaved={load} /> : <p className="muted">{sel ? `${sel} is empty.` : "Click a position."}</p>}

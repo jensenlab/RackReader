@@ -1,17 +1,10 @@
 export default function ScanList({ scans, currentId, onOpen }) {
   return (
-    <aside>
-      <h2>Saved racks</h2>
-      {scans.length === 0 && <p className="muted">Nothing yet.</p>}
-      <ul>
-        {scans.map((s) => (
-          <li key={s.id} className={s.id === currentId ? "sel" : ""} onClick={() => onOpen(s.id)}>
-            <b>{s.box_code || "(no box code)"}</b>
-            <span className={`state ${s.state}`}>{s.state}</span>
-            <small>{new Date(s.created).toLocaleString()}</small>
-          </li>
-        ))}
-      </ul>
-    </aside>
+    <label title="Racks scanned before">Saved racks
+      <select value={currentId || ""} onChange={(e) => e.target.value && onOpen(e.target.value)}>
+        <option value="">{scans.length ? "Open a saved rack…" : "none yet"}</option>
+        {scans.map((s) => <option key={s.id} value={s.id}>{s.box_code || "(no box code)"} · {s.state} · {new Date(s.created).toLocaleString()}</option>)}
+      </select>
+    </label>
   );
 }

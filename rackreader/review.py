@@ -51,8 +51,6 @@ def effective(result: dict, edits: dict) -> dict:
 def blockers(rack: dict) -> list:
     """Reasons a rack can't be confirmed yet."""
     out = []
-    if rack["orientation"] not in ("normal", "rotated_180"):
-        out.append("orientation is unknown: choose which way the rack was loaded")
     if not rack["box_code"]:
         out.append("no box code: type the rack's barcode")
     if rack["unresolved"]:
