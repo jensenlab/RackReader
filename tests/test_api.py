@@ -192,3 +192,33 @@ def test_reject_a_scan_and_keep_it_in_the_log(tmp_path):
     c.post(f"/api/scans/{sid}/confirm", json={})
     assert c.post(f"/api/scans/{sid}/reject", json={}).status_code == 409              # confirmed: reopen first
     assert "wells" in c.get(f"/api/scans/{sid}/catalog-diff").json()
+
+
+def test_rescan_fills_the_gaps_of_the_original(tmp_path):
+    from pathlib import Path
+    app = create_app(Settings(data_dir=tmp_path, scanner="mock", mock_images="testImages", frontend_dir=tmp_path / "none"))
+    c, store = TestClient(app), app.state.store
+    img = Path("testImages/Image0005.png").read_bytes()
+    sid = c.post("/api/scans/upload?dpi=300", files={"file": ("a.png", img, "image/png")}).json()["id"]
+    first = c.get(f"/api/scans/{sid}").json()
+    assert first["state"] == "review"
+    rec = store.get(sid)                                           # make one tube unreadable in the original
+    res = rec["result"]; res["wells"][0].update(code="", status="unreadable")
+    store.update(sid, result=res)
+    well = next(w for w in c.get(f"/api/scans/{sid}").json()["rack"]["wells"] if w["node"] == list(res["wells"][0]["node"]))
+    r = c.post(f"/api/scans/{sid}/rescan-upload?dpi=300", files={"file": ("b.png", img, "image/png")})
+    assert r.status_code == 202
+    rid = r.json()["id"]
+    got = c.get(f"/api/scans/{sid}").json()
+    filled = next(w for w in got["rack"]["wells"] if w["well"] == well["well"])
+    assert filled["status"] == "ok" and filled["source"] == "rescan" and filled["image_scan"] == rid and filled["code"]
+    assert [x["id"] for x in got["rescans"]] == [rid] and got["rescans"][0]["state"] == "merged"
+    assert c.get(f"/api/scans/{rid}").json()["state"] == "merged"
+    assert c.post(f"/api/scans/{rid}/confirm", json={}).status_code == 409           # the second scan is only a record
+    # a scan of some other rack is refused, and the original is untouched
+    c.patch(f"/api/scans/{sid}", json={"box_code": "OTHER-BOX"})
+    r2 = c.post(f"/api/scans/{sid}/rescan-upload?dpi=300", files={"file": ("c.png", img, "image/png")}).json()["id"]
+    bad = c.get(f"/api/scans/{r2}").json()
+    assert bad["state"] == "failed" and "different rack" in bad["error"]
+    assert len(c.get(f"/api/scans/{sid}").json()["rack"]["wells"]) == 96
+    assert c.post(f"/api/scans/{rid}/rescan").status_code == 409                       # only a scan waiting for review

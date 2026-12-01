@@ -7,6 +7,7 @@ export const STATES = {
   processing: ["Reading", "Barcodes are being read", "scanning"],
   review: ["Needs review", "Read, waiting for someone to check it and confirm", "suspect"],
   confirmed: ["Confirmed", "Checked and saved to the inventory", "ok"],
+  merged: ["Merged", "A rescan that was combined into an earlier scan of the same rack", "empty"],
   rejected: ["Rejected", "Thrown out by the operator; kept in this log, nothing from it was saved to the inventory", "unreadable"],
   failed: ["Failed", "The scan or the read failed; open it to see why", "unreadable"],
 };

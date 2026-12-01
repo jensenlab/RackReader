@@ -419,6 +419,11 @@ class Catalog:
                 out[well] = "none"
         return out
 
+    def recorded(self, rack: str) -> dict:
+        """{well: tube code} the inventory has on record for ``rack`` (positions with a tube barcode only)."""
+        with self._conn() as c:
+            return {s["well"]: s["barcode"] for s in map(self._stock, c.execute(self._SELECT + " WHERE s.rack=? AND s.barcode IS NOT NULL", (rack,)))}
+
     def place_rack(self, rack: str, wells: dict, scan_id="", when=None) -> dict:
         """Record a confirmed scan of ``rack`` (``wells`` = {well: tube code}). A tube is in one place at a time. Tubes the box no longer
         shows are taken out of it (their records stay); a planned slot takes the barcode of the tube found in it."""

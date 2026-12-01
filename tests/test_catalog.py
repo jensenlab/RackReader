@@ -209,3 +209,11 @@ def test_agreement_with_the_inventory(cat):
                                  "C1": "",             # the inventory has a tube here and none was found
                                  "F1": ""})            # nothing listed, nothing found
     assert a == {"A1": "agree", "B1": "differ", "D1": "differ", "E1": "none", "C1": "differ", "F1": "none"}
+
+
+def test_recorded_lists_the_tube_codes_on_file_for_a_rack(tmp_path):
+    from rackreader.catalog import Catalog
+    cat = Catalog(tmp_path / "c.db")
+    cat.create_box("Box", rows=8, cols=12, barcode="TS1")
+    cat.put_tube("TS1", "B3", "1000000001")
+    assert cat.recorded("TS1") == {"B3": "1000000001"}

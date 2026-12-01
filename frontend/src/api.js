@@ -41,6 +41,7 @@ export const api = {
   boxCheck: (id, box) => call(`/scans/${id}/box-check?box=${encodeURIComponent(box)}`),
   catalogDiff: (id, box) => call(`/scans/${id}/catalog-diff?box=${encodeURIComponent(box || "")}`),
   reject: (id, reason) => call(`/scans/${id}/reject`, json("POST", { reason })),
+  rescan: (id, dpi) => call(`/scans/${id}/rescan?dpi=${dpi}`, { method: "POST" }),
   reopen: (id) => call(`/scans/${id}/reopen`, { method: "POST" }),
   invPreview: (id) => call(`/scans/${id}/inventory`),
   invApply: (id) => call(`/scans/${id}/inventory`, { method: "POST" }),

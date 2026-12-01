@@ -5,7 +5,7 @@ import RackPicture from "./RackPicture";
 import ImportPanel from "./ImportPanel";
 import { StateChip } from "./SavedRacks";
 
-export default function RackView({ scan, onChange, act, onOpenBox, onBack }) {
+export default function RackView({ scan, onChange, act, onOpenBox, onBack, onOpenScan, dpi }) {
   const [sel, setSel] = useState("A1");
   const [inv, setInv] = useState(null);
   const [link, setLink] = useState("");
@@ -27,7 +27,9 @@ export default function RackView({ scan, onChange, act, onOpenBox, onBack }) {
 
   const locked = scan.state === "confirmed";
   const rejected = scan.state === "rejected";
-  const frozen = locked || rejected;      // nothing on the rack can be edited
+  const rescanning = scan.rescans?.some((r) => r.state === "scanning" || r.state === "processing");
+  const merged = scan.state === "merged";
+  const frozen = locked || rejected || merged;      // nothing on the rack can be edited
   const diffBox = link || scan.rack?.box_code || "";
   useEffect(() => {
     if (frozen || !scan.rack || !diffBox) { setDiff(null); return; }
@@ -80,6 +82,8 @@ export default function RackView({ scan, onChange, act, onOpenBox, onBack }) {
         <StateChip state={scan.state} />
         {locked && <button onClick={() => run(api.reopen(scan.id))}>Reopen to edit</button>}
         {rejected && <button onClick={() => run(api.reopen(scan.id))} title="Take the rejection back and review this scan again">Restore for review</button>}
+        {!frozen && <button disabled={rescanning} title="Scan the same rack again (turn it 180° first if tubes were unreadable); the two scans are combined"
+                            onClick={() => run(api.rescan(scan.id, dpi))}>{rescanning ? "Rescanning…" : "Rescan to fill gaps"}</button>}
         {!frozen && <button className="danger" title="Throw this whole scan out; it stays in the saved-rack log" onClick={() => toggle("reject")}>Reject scan</button>}
         {!frozen && (
           <button className="primary" disabled={blockers.length > 0} title={blockers.length ? "Fix the items listed first" : "Save this rack to the inventory"}
@@ -99,6 +103,8 @@ export default function RackView({ scan, onChange, act, onOpenBox, onBack }) {
           <span className="bad-text">No box code found, so A1 is assumed top-left. <button onClick={() => run(api.editRack(scan.id, { orientation: "rotated_180" }))}>Flip 180°</button></span>
         )}
         {locked && <span className="ok-text">Confirmed{scan.confirmed_by && ` by ${scan.confirmed_by}`}.</span>}
+        {merged && <span className="muted">This scan was combined into an earlier scan of the same rack{scan.error ? ` (${scan.error})` : ""}. <button onClick={() => onOpenScan(scan.rescan_of)}>Open that scan</button></span>}
+        {!frozen && scan.rescans?.length > 0 && <span className="muted">{scan.rescans.length} rescan{scan.rescans.length === 1 ? "" : "s"} combined. Positions filled by a rescan are marked as such; where the scans disagree the position is flagged.</span>}
         {rejected && <span className="bad-text">Rejected{scan.rejected_by && ` by ${scan.rejected_by}`}{scan.rejected && ` on ${new Date(scan.rejected).toLocaleString()}`}{scan.reject_reason && `: ${scan.reject_reason}`}. Nothing from this scan was saved to the inventory.</span>}
         {locked && <button onClick={() => onOpenBox(rack.box_code)}>Open this box in the inventory</button>}
         {locked && invConfigured && <button onClick={() => toggle("chess")}>CHESSInventory…</button>}
@@ -161,7 +167,7 @@ export default function RackView({ scan, onChange, act, onOpenBox, onBack }) {
         }} />
         <div className="side card">
           <Legend />
-          {well && <WellPanel scan={scan} name={scan.names?.[well.code] || check?.names?.[well.well]} well={well} verdict={verdict[well.well]} locked={frozen}
+          {well && <WellPanel scan={scan} name={scan.names?.[well.code] || check?.names?.[well.well]} well={well} verdict={verdict[well.well]} recorded={diff?.recorded?.[well.well]} locked={frozen}
                               onEdit={(body) => run(api.editWell(scan.id, well.well, body))} />}
         </div>
       </div>

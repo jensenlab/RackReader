@@ -34,7 +34,7 @@ class Store:
             have = {r[1] for r in c.execute("PRAGMA table_info(scans)")}
             if "box_code" not in have:
                 c.execute("ALTER TABLE scans ADD COLUMN box_code TEXT")  # kept in step by update(); lets the list search and sort in SQL
-            for col in ("rejected", "rejected_by", "reject_reason"):  # a scan the operator threw out, and why
+            for col in ("rejected", "rejected_by", "reject_reason", "rescan_of"):  # a scan the operator threw out and why; the scan a rescan fills
                 if col not in have:
                     c.execute(f"ALTER TABLE scans ADD COLUMN {col} TEXT")
             c.execute(self.BOX_CODE + " WHERE box_code IS NULL")
@@ -60,10 +60,10 @@ class Store:
             d[f] = json.loads(d[f]) if d.get(f) else ({} if f == "edits" else None)
         return d
 
-    def create(self, dpi, source, state="scanning") -> str:
+    def create(self, dpi, source, state="scanning", rescan_of=None) -> str:
         sid = uuid.uuid4().hex[:10]
         with self._lock, self._conn() as c:
-            c.execute("INSERT INTO scans (id, created, state, dpi, source) VALUES (?,?,?,?,?)", (sid, now(), state, dpi, source))
+            c.execute("INSERT INTO scans (id, created, state, dpi, source, rescan_of) VALUES (?,?,?,?,?,?)", (sid, now(), state, dpi, source, rescan_of))
         return sid
 
     def update(self, sid, **fields):
@@ -80,6 +80,11 @@ class Store:
         with self._conn() as c:
             return self._row(c.execute("SELECT * FROM scans WHERE id=?", (sid,)).fetchone())
 
+    def rescans_of(self, sid):
+        """The second scans taken to fill the gaps of this one, oldest first."""
+        with self._conn() as c:
+            return [dict(r) for r in c.execute("SELECT id, created, state, error FROM scans WHERE rescan_of=? ORDER BY created", (sid,))]
+
     SORTS = {"created": "created", "box_code": "box_code COLLATE NOCASE", "state": "state", "confirmed_by": "confirmed_by COLLATE NOCASE", "reject_reason": "reject_reason COLLATE NOCASE"}
 
     def list(self, limit=50, state=None, offset=0, q="", sort="created", desc=True):
@@ -95,7 +100,8 @@ class Store:
         order = self.SORTS.get(sort, "created") + (" DESC" if desc else "") + ", created DESC"
         with self._conn() as c:
             total = c.execute("SELECT count(*) FROM scans" + cond, args).fetchone()[0]
-            rows = c.execute("SELECT id, created, state, dpi, source, error, confirmed, confirmed_by, pushed, box_code, rejected, rejected_by, reject_reason, "
+            rows = c.execute("SELECT id, created, state, dpi, source, error, confirmed, confirmed_by, pushed, box_code, rejected, rejected_by, reject_reason, rescan_of, "
+                             "(SELECT created FROM scans p WHERE p.id = scans.rescan_of) AS parent_created, "
                              "json_extract(result, '$.counts') AS counts FROM scans" + cond + f" ORDER BY {order} LIMIT ? OFFSET ?",
                              (*args, limit, offset)).fetchall()
         items = []

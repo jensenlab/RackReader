@@ -85,7 +85,8 @@ def create_app(settings: Settings | None = None, scanner=None) -> FastAPI:
         return review.effective(rec["result"], rec["edits"])
 
     def view(rec):
-        out = {k: rec[k] for k in ("id", "created", "state", "dpi", "source", "error", "confirmed", "confirmed_by", "pushed", "rejected", "rejected_by", "reject_reason")}
+        out = {k: rec[k] for k in ("id", "created", "state", "dpi", "source", "error", "confirmed", "confirmed_by", "pushed", "rejected", "rejected_by", "reject_reason", "rescan_of")}
+        out["rescans"] = store.rescans_of(rec["id"])
         if rec["result"]:
             rack = review.effective(rec["result"], rec["edits"])
             out.update(rack=rack, blockers=review.blockers(rack), warnings=rec["result"]["warnings"],
@@ -108,8 +109,23 @@ def create_app(settings: Settings | None = None, scanner=None) -> FastAPI:
             store.update(sid, state="processing")
             result = read_rack(g, dpi).to_dict()
             store.update(sid, state="review", result=result, image=str(image_path))
+            merge_into_original(sid, result)
         except Exception as e:  # keep the failure with the scan so the operator sees it
             store.update(sid, state="failed", error=f"{type(e).__name__}: {e}")
+
+    def merge_into_original(sid, result):
+        """A rescan fills the unreadable tubes of the scan it was taken for, then is kept only as a record."""
+        original_id = store.get(sid)["rescan_of"]
+        if not original_id:
+            return
+        original = store.get(original_id)
+        try:
+            if original is None or original["state"] != "review" or not original["result"]:
+                raise ValueError("the original scan is no longer waiting for review")
+            store.update(original_id, edits=review.merge_rescan(original["result"], original["edits"], result, sid))
+            store.update(sid, state="merged")
+        except ValueError as e:
+            store.update(sid, state="failed", error=f"not merged: {e}")
 
     def scan_waking(area, sid, dpi):
         """A scanner that went to sleep often does not show up until it has been asked a few times, so when none is found
@@ -157,6 +173,35 @@ def create_app(settings: Settings | None = None, scanner=None) -> FastAPI:
         sid = store.create(dpi, "scanner")
         bg.add_task(run_scan, sid, dpi)
         return {"id": sid, "state": "scanning"}
+
+    @app.post("/api/scans/{sid}/rescan", status_code=202)
+    def rescan(sid: str, bg: BackgroundTasks, dpi: int | None = None):
+        """Scan the same rack again; what the new scan reads fills the tubes this one could not."""
+        rec = record(sid)
+        if rec["state"] != "review" or not rec["result"]:
+            raise HTTPException(409, "only a scan waiting for review can be rescanned")
+        if scan_lock.locked():
+            raise HTTPException(409, "a scan is already running")
+        dpi = dpi or int(rec["dpi"] or settings.scan_dpi)
+        rid = store.create(dpi, "scanner", rescan_of=sid)
+        bg.add_task(run_scan, rid, dpi)
+        return {"id": rid, "state": "scanning"}
+
+    @app.post("/api/scans/{sid}/rescan-upload", status_code=202)
+    async def rescan_upload(sid: str, file: UploadFile, bg: BackgroundTasks, dpi: int | None = None):
+        rec = record(sid)
+        if rec["state"] != "review" or not rec["result"]:
+            raise HTTPException(409, "only a scan waiting for review can be rescanned")
+        data = await file.read(MAX_UPLOAD + 1)
+        arr = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_GRAYSCALE) if len(data) <= MAX_UPLOAD else None
+        if arr is None:
+            raise HTTPException(400, "not an image file")
+        dpi = dpi or int(rec["dpi"] or settings.scan_dpi)
+        rid = store.create(dpi, f"upload:{Path(file.filename or 'image').name}", state="processing", rescan_of=sid)
+        path = store.image_path(rid)
+        cv2.imwrite(str(path), arr)
+        bg.add_task(process, rid, path, dpi)
+        return {"id": rid, "state": "processing"}
 
     @app.post("/api/scans/upload", status_code=202)
     async def upload(file: UploadFile, bg: BackgroundTasks, dpi: int | None = None):
@@ -227,7 +272,7 @@ def create_app(settings: Settings | None = None, scanner=None) -> FastAPI:
     @app.patch("/api/scans/{sid}/wells/{well}")
     def edit_well(sid: str, well: str, body: WellEdit):
         rec = record(sid)
-        if rec["state"] in ("confirmed", "rejected"):
+        if rec["state"] in ("confirmed", "rejected", "merged"):
             raise HTTPException(409, f"this rack is already {rec['state']}")
         rack = rack_of(rec)
         w = next((w for w in rack["wells"] if w["well"] == well.upper()), None)
@@ -250,7 +295,7 @@ def create_app(settings: Settings | None = None, scanner=None) -> FastAPI:
     @app.patch("/api/scans/{sid}")
     def edit_rack(sid: str, body: RackEdit):
         rec = record(sid)
-        if rec["state"] in ("confirmed", "rejected"):
+        if rec["state"] in ("confirmed", "rejected", "merged"):
             raise HTTPException(409, f"this rack is already {rec['state']}")
         rack_of(rec)
         edits = rec["edits"]
@@ -278,8 +323,8 @@ def create_app(settings: Settings | None = None, scanner=None) -> FastAPI:
     @app.post("/api/scans/{sid}/confirm")
     def confirm(sid: str, body: Confirm):
         rec = record(sid)
-        if rec["state"] == "rejected":
-            raise HTTPException(409, "this scan was rejected; restore it before confirming")
+        if rec["state"] in ("rejected", "merged"):
+            raise HTTPException(409, f"this scan is {rec['state']}; it cannot be confirmed" if rec["state"] == "merged" else "this scan was rejected; restore it before confirming")
         rack = rack_of(rec)
         problems = review.blockers(rack)
         if problems:
@@ -311,7 +356,7 @@ def create_app(settings: Settings | None = None, scanner=None) -> FastAPI:
         rack = rack_of(record(sid))
         code = box or rack["box_code"]
         wells = {w["well"]: w["code"] for w in rack["wells"]}
-        return {**catalog.diff_rack(code, wells), "wells": catalog.agreement(code, wells)}
+        return {**catalog.diff_rack(code, wells), "wells": catalog.agreement(code, wells), "recorded": catalog.recorded(code)}
 
     @app.post("/api/scans/{sid}/reopen")
     def reopen(sid: str):

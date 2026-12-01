@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { url } from "../api";
 
-export default function WellPanel({ scan, name, well, verdict, locked, onEdit }) {
+export default function WellPanel({ scan, name, well, verdict, locked, onEdit, recorded }) {
   const [code, setCode] = useState("");
   useEffect(() => setCode(well.code), [well.well, well.code]);
   const edited = well.source === "manual";
@@ -19,6 +19,13 @@ export default function WellPanel({ scan, name, well, verdict, locked, onEdit })
         <button disabled={locked} onClick={() => onEdit({ empty: true })}>No tube</button>
         <button disabled={locked || !edited} onClick={() => onEdit({ clear: true })}>Undo edit</button>
       </div>
+      {recorded && recorded !== well.code && !locked && (
+        <div className="row">
+          <button onClick={() => onEdit({ code: recorded })} title="Use the tube the inventory has on record for this position">
+            Accept inventory record: {recorded}
+          </button>
+        </div>
+      )}
       {well.flags.length > 0 && <p className="bad-text">{well.flags.join(", ").replaceAll("_", " ")}</p>}
       {edited && well.scan_code && <small>Scan read: {well.scan_code}</small>}
       {verdict && verdict.result !== "match" && (

@@ -45,3 +45,38 @@ def test_expected_compare_and_exports():
         review.parse_expected("Z9,1")
     assert review.export_rack("s", rack, 300)["wells"]["A1"]["tube_barcode"] == "1000000000"
     assert review.export_csv("s", rack).splitlines()[0].startswith("rack_barcode,well")
+
+
+def test_rescan_fills_unreadable_wells_and_flags_disagreement():
+    first = fake_result()                                        # A6 unreadable
+    second = fake_result(); second["wells"][5].update(code="1000000005", status="ok")
+    second["wells"][6].update(code="9999999999")                  # A7 read differently the second time
+    edits = review.merge_rescan(first, {}, second, "r1")
+    rack = review.effective(first, edits)
+    a6 = next(w for w in rack["wells"] if w["well"] == "A6")
+    assert a6["code"] == "1000000005" and a6["status"] == "ok" and a6["source"] == "rescan" and a6["image_scan"] == "r1"
+    a7 = next(w for w in rack["wells"] if w["well"] == "A7")
+    assert a7["status"] == "suspect" and "scans_disagree" in a7["flags"] and a7["alt_code"] == "9999999999" and a7["code"] == "1000000006"
+    assert rack["unresolved"] == ["A7"]
+    # an operator's own edit still wins
+    rack = review.effective(first, {**edits, "wells": {"0,5": {"empty": True}}})
+    assert next(w for w in rack["wells"] if w["well"] == "A6")["status"] == "empty"
+
+
+def test_rescan_matches_positions_by_name_when_the_rack_is_turned():
+    first = fake_result()                                        # A6 unreadable
+    turned = fake_result("rotated_180")                          # read the other way up: node (7,6) is now A6
+    for w in turned["wells"]:
+        i, j = w["node"]
+        w.update(code=f"{1000000000 + (7 - i) * 12 + (11 - j)}", status="ok")
+    edits = review.merge_rescan(first, {}, turned, "r1")
+    a6 = next(w for w in review.effective(first, edits)["wells"] if w["well"] == "A6")
+    assert a6["code"] == "1000000005" and a6["source"] == "rescan"
+
+
+def test_rescan_refuses_another_rack_or_unknown_orientation():
+    other = fake_result(); other["box_code"] = "TS2"
+    with pytest.raises(ValueError, match="different rack"):
+        review.merge_rescan(fake_result(), {}, other, "r1")
+    with pytest.raises(ValueError, match="orientation"):
+        review.merge_rescan(fake_result(), {}, fake_result("unknown"), "r1")

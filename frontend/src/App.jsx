@@ -32,7 +32,7 @@ export default function App() {
   useEffect(() => {
     const tick = () => {
       api.scanner().then(setScanner).catch(() => setScanner({ ready: false, kind: "offline", detail: "The RackReader service is not running on this computer. Run the installer once (see the README); after that it starts by itself when you log in." }));
-      if (current && BUSY.has(current.state)) open(current.id).then(refreshList);
+      if (current && (BUSY.has(current.state) || current.rescans?.some((r) => BUSY.has(r.state)))) open(current.id).then(refreshList);
     };
     tick();
     const t = setInterval(tick, 4000);
@@ -76,7 +76,7 @@ export default function App() {
       {tab === "racks" && (viewing && current ? (
         <main>
           <section>
-            <RackView scan={current} onBack={() => setViewing(false)} onChange={(s) => { setCurrent(s); refreshList(); }} act={act} onOpenBox={(code) => { setBox({ code }); setTab("boxes"); }} />
+            <RackView scan={current} dpi={dpi} onOpenScan={show} onBack={() => setViewing(false)} onChange={(s) => { setCurrent(s); refreshList(); }} act={act} onOpenBox={(code) => { setBox({ code }); setTab("boxes"); }} />
           </section>
         </main>
       ) : <SavedRacks reloadKey={listKey} act={act} currentId={current?.id} onOpen={show} />)}

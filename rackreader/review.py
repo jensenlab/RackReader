@@ -22,12 +22,27 @@ def effective(result: dict, edits: dict) -> dict:
     rotated = orientation == "rotated_180"
     patterns = [(t, re.compile(p)) for t, p in RACK_96.code_patterns]
     wells = []
+    fills = {}  # node -> [(rescan id, code)] read by a second scan of this rack
+    for r in edits.get("rescans", []):
+        for k, c in r["wells"].items():
+            fills.setdefault(k, []).append((r["id"], c))
     for w in result["wells"]:
         i, j = w["node"]
         e = edits.get("wells", {}).get(node_key(i, j))
         d = {"well": name_well(i, j, RACK_96, rotated), "node": [i, j], "code": w["code"], "status": w["status"],
              "source": "scan", "tube_type": w["tube_type"], "center": w["center"], "variant": w["variant"],
              "scan_code": w["code"], "flags": [f for f in w["flags"] if f != "duplicate"]}
+        got = fills.get(node_key(i, j))
+        if got and not e:
+            codes = sorted({c for _, c in got})
+            if len(codes) > 1 or (d["status"] == "ok" and codes != [d["code"]]):
+                # the scans do not agree on this tube: show it as uncertain and let the operator decide
+                d.update(status="suspect", alt_code=codes[0] if codes[0] != d["code"] else codes[-1])
+                d["flags"].append("scans_disagree")
+            elif d["status"] in UNRESOLVED or d["status"] == "empty":
+                code = codes[0]
+                d.update(code=code, status="ok", source="rescan", variant="rescan", image_scan=got[0][0],
+                         tube_type=next((t for t, rx in patterns if rx.fullmatch(code)), ""))
         if e:
             if e.get("empty"):
                 d.update(code="", status="empty", source="manual", tube_type="")
@@ -46,6 +61,19 @@ def effective(result: dict, edits: dict) -> dict:
     return {"box_code": box_code, "orientation": orientation, "wells": wells,
             "unresolved": [w["well"] for w in wells if w["status"] in UNRESOLVED],
             "counts": dict(Counter(w["status"] for w in wells))}
+
+
+def merge_rescan(result: dict, edits: dict, other: dict, rescan_id: str) -> dict:
+    """Edits for the original scan with the tubes a second scan of the same rack read. Positions are matched by well name, so
+    the rack may be loaded the other way round for the second scan. Raises ValueError when the two cannot be matched."""
+    box = edits["box_code"] if edits.get("box_code") is not None else result["box_code"]
+    if not other["box_code"] or other["box_code"] != box:
+        raise ValueError(f"the rescan is of a different rack (box code {other['box_code'] or 'not found'}, expected {box or 'not found'})")
+    if (edits.get("orientation") or result["orientation"]) == "unknown" or other["orientation"] == "unknown":
+        raise ValueError("the positions cannot be matched: the orientation of one of the scans is unknown")
+    node_of = {w["well"]: w["node"] for w in effective(result, {"orientation": edits.get("orientation")} if edits.get("orientation") else {})["wells"]}
+    wells = {node_key(*node_of[w["well"]]): w["code"] for w in effective(other, {})["wells"] if w["status"] == "ok" and w["code"]}
+    return {**edits, "rescans": [*edits.get("rescans", []), {"id": rescan_id, "wells": wells}]}
 
 
 def blockers(rack: dict) -> list:
