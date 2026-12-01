@@ -91,8 +91,8 @@ export default function RackView({ scan, onChange, act, onOpenBox, onBack }) {
       <div className="statusrow">
         {Object.entries(rack.counts).filter(([, v]) => v).map(([k, v]) => <span key={k} className={`chip ${k}`}>{v} {COUNT[k] || k}</span>)}
         {!frozen && rack.counts.unreadable > 0 && scan.dpi < 600 && (
-          <span className="muted" title="Dot-peened tube codes have dots that 300 DPI barely resolves; 600 DPI reads them reliably">
-            Unreadable tubes? Choose 600 in the DPI box at the top and scan again.
+          <span className="muted" title="Dot-peened tube codes can be hard to read from one angle: the glare and shadows on the dots change when the rack is turned">
+            Unreadable tubes? Turn the rack 180° on the glass and scan again; if that does not help, try 600 in the DPI box.
           </span>
         )}
         {rack.orientation === "unknown" && !frozen && (
