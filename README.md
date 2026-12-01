@@ -82,7 +82,7 @@ If something does not work, in order:
 
 - `rackreader/vision/`: finds the dark holder, fits the 8x12 well lattice, decodes each well with a
   cascade of image variants, validates codes against the tube formats (`\d{10}` Thermo, `AL\d{8}` Altemis),
-  reads the rack's box code to decide orientation (A1 top-left or loaded 180°). Scans are normalized to
+  reads the rack's box code (it sits in the H12 corner) to decide orientation (A1 top-left, or loaded 180°). Scans are normalized to
   300 dpi, which decodes best. Wells are `ok`, `suspect`, `unreadable` or `empty`.
 - `rackreader/scanner/`: macOS via a Swift ImageCaptureCore helper (compiled on first use); Windows (WIA) via a PowerShell helper (written, untested on real hardware).
 - `rackreader/review.py`: corrections are stored against lattice positions, so changing the orientation

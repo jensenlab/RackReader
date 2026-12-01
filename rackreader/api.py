@@ -52,6 +52,7 @@ def create_app(settings: Settings | None = None, scanner=None) -> FastAPI:
     catalog = Catalog(store.db)
     scanner = scanner or get_scanner(settings)
     scan_lock = threading.Lock()
+    probe_lock, probed = threading.Lock(), [-1e9, None]
     app = FastAPI(title="RackReader")
     app.state.settings, app.state.store, app.state.scanner, app.state.catalog = settings, store, scanner, catalog
 
@@ -119,6 +120,7 @@ def create_app(settings: Settings | None = None, scanner=None) -> FastAPI:
     def run_scan(sid, dpi):
         try:
             with scan_lock:
+                probed[0] = -1e9  # the scanner state changes with a scan
                 area = tuple(float(v) for v in settings.scan_area.split(",")) if settings.scan_area else None
                 path = scan_waking(area, sid, dpi)
         except ScannerError as e:
@@ -134,7 +136,11 @@ def create_app(settings: Settings | None = None, scanner=None) -> FastAPI:
     def scanner_status():
         if scan_lock.locked():
             return {"ready": False, "kind": "scanning", "name": "", "detail": "a scan is in progress"}
-        s = scanner.status()
+        with probe_lock:  # one probe at a time; callers arriving meanwhile reuse its answer
+            if time.monotonic() - probed[0] > 5:
+                probed[1] = scanner.status()
+                probed[0] = time.monotonic()
+            s = probed[1]
         return {"ready": s.ready, "name": s.name, "kind": s.kind, "detail": s.detail}
 
     @app.post("/api/scans", status_code=202)

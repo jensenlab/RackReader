@@ -43,10 +43,10 @@ def altemis_b():
 def test_thermo_structure(thermo):
     assert len(thermo.wells) == 96
     assert thermo.box_code == "TS02021580"
-    assert thermo.orientation == "normal"
+    assert thermo.orientation == "rotated_180"  # this image has the box code at the top-left, i.e. the H12 corner
     assert thermo.lattice["quality"] > 2
-    assert thermo.counts().get("ok", 0) == 96  # includes G2, a dot-peened code read only by the rescue pass
-    assert {w.well: w.variant for w in thermo.wells}["G2"].startswith("rescue")
+    assert thermo.counts().get("ok", 0) == 96  # includes B11 (G2 when the rack is read the other way up), a dot-peened code read only by the rescue pass
+    assert {w.well: w.variant for w in thermo.wells}["B11"].startswith("rescue")
     assert thermo.counts().get("suspect", 0) == 0  # a read that fails the code pattern is never silently ok
     assert all(len(c) == 10 and c.isdigit() for c in codes(thermo).values())
     assert not any("duplicate" in w.flags for w in thermo.wells)
@@ -102,7 +102,7 @@ def test_any_way_up_reads_the_same_and_the_picture_is_upright():
         assert codes(scan) == codes(ref), name
         img = render(g, scan.to_dict(), None, scan.orientation == "rotated_180")
         views.append(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY))
-    r = render(base, ref.to_dict(), None, False)
+    r = render(base, ref.to_dict(), None, ref.orientation == "rotated_180")
     assert r.shape[1] > r.shape[0]  # landscape like a plate map: A-H down, 1-12 across
     for v in views:  # same size, and the same picture as the upright one within resampling noise
         assert v.shape == cv2.cvtColor(r, cv2.COLOR_BGR2GRAY).shape

@@ -33,9 +33,8 @@ def well_name(letter_idx: int, number: int) -> str:
 def name_well(i: int, j: int, spec: LabwareSpec, rotated_180: bool) -> str:
     """Name for lattice node (i across, j down).
 
-    Normal: the box code sits in the top margin and A1 is the top-left node. With the rack loaded
-    turned 180 degrees the box code is in the bottom margin and A1 is the bottom-right node.
-    (Convention carried over from the original reader; confirm against a rack with known codes.)
+    The box code sits in the H12 corner. Normal: the code is at the bottom-right and A1 is the top-left node.
+    With the rack loaded turned 180 degrees the code is at the top-left and A1 is the bottom-right node.
     """
     if rotated_180:
         return well_name(spec.n_letters - 1 - i, spec.n_numbers - j)

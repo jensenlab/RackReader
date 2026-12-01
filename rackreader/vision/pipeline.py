@@ -90,11 +90,12 @@ BOX_CODE = re.compile(r"[A-Za-z0-9]{6,20}")
 
 
 def _find_box_code(g: np.ndarray, lattice: Lattice, window, pitch: float):
-    """Find the box code near one of the four lattice corners. The corner it is nearest tells the
-    orientation: top-left is normal, bottom-right is rotated 180 degrees (the other two would mean
-    the rack was flipped over). Returns (text, orientation)."""
+    """Find the box code near one of the four lattice corners. The code sits in the H12 corner of the box, so
+    the corner it is nearest tells the orientation: code at the bottom-right means A1 is top-left (normal),
+    code at the top-left means the rack is turned 180 degrees (the other two would mean the rack was flipped
+    over). Returns (text, orientation)."""
     nc, nr = lattice.n_cols, lattice.n_rows
-    corners = {"normal": (0, 0), "rotated_180": (nc - 1, nr - 1), "mirrored_a": (nc - 1, 0), "mirrored_b": (0, nr - 1)}
+    corners = {"rotated_180": (0, 0), "normal": (nc - 1, nr - 1), "mirrored_a": (nc - 1, 0), "mirrored_b": (0, nr - 1)}
     reach = int(1.6 * pitch)
     found = {}
     for name, (ci, cj) in corners.items():

@@ -35,7 +35,7 @@ export default function App() {
       if (current && BUSY.has(current.state)) open(current.id).then(refreshList);
     };
     tick();
-    const t = setInterval(tick, 2500);
+    const t = setInterval(tick, 4000);
     return () => clearInterval(t);
   }, [current, open, refreshList]);
 
