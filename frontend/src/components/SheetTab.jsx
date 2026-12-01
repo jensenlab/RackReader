@@ -17,6 +17,7 @@ const cellValue = (s, key) =>
 export default function SheetTab({ act, onOpenBox }) {
   const [data, setData] = useState(null);
   const [filters, setFilters] = useState({});
+  const [q, setQ] = useState("");
   const [sort, setSort] = useState({ key: "", dir: 1 });
   const [edit, setEdit] = useState(null); // {id, key, text}
   const [error, setError] = useState("");
@@ -27,7 +28,9 @@ export default function SheetTab({ act, onOpenBox }) {
   const cols = useMemo(() => [...FIXED, ...(data?.columns || []).map((c) => ({ key: "a:" + c, label: c })), { key: "barcode", label: "Tube barcode", mono: true }], [data]);
   const rows = useMemo(() => {
     if (!data) return [];
-    let r = data.stocks.filter((s) => cols.every((c) => {
+    const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+    let r = data.stocks.filter((s) => (!words.length || words.every((w) => cols.some((c) => String(cellValue(s, c.key)).toLowerCase().includes(w))))
+      && cols.every((c) => {
       const f = (filters[c.key] || "").trim().toLowerCase();
       return !f || String(cellValue(s, c.key)).toLowerCase().includes(f);
     }));
@@ -36,7 +39,7 @@ export default function SheetTab({ act, onOpenBox }) {
       r = [...r].sort((a, b) => sort.dir * num.compare(String(cellValue(a, sort.key)), String(cellValue(b, sort.key))));
     }
     return r;
-  }, [data, cols, filters, sort]);
+  }, [data, cols, filters, sort, q]);
 
   const save = async () => {
     if (!edit) return;
@@ -59,9 +62,14 @@ export default function SheetTab({ act, onOpenBox }) {
   return (
     <div>
       <div className="bar">
+        <label className="grow">Search everything: scan a tube barcode, or type a name, strain, media… (every word must match somewhere)
+          <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="e.g. coli LB, or scan a tube" />
+        </label>
+      </div>
+      <div className="bar">
         <span className="muted">{data ? `${rows.length} of ${data.stocks.length} stocks. Click a cell to edit; Enter saves, Esc cancels.` : "Loading…"}</span>
         <button onClick={add}>Add row</button>
-        <button onClick={() => setFilters({})}>Clear filters</button>
+        <button onClick={() => { setFilters({}); setQ(""); }}>Clear search</button>
       </div>
       {error && <p className="bad-text">{error}</p>}
       <div className="sheetwrap">

@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import ScanList from "./components/ScanList";
 import RackView from "./components/RackView";
-import FindTab from "./components/FindTab";
 import BoxesTab from "./components/BoxesTab";
 import SheetTab from "./components/SheetTab";
 import SettingsTab from "./components/SettingsTab";
@@ -68,7 +67,7 @@ export default function App() {
       {scanner && !scanner.ready && scanner.detail && <div className="notice">{scanner.detail}</div>}
       {error && <div className="notice err" onClick={() => setError("")}>{error}</div>}
       <nav className="tabs">
-        {[["scan", "Scan"], ["find", "Find"], ["boxes", "Boxes"], ["table", "Table"], ["settings", "Settings"]].map(([k, l]) => (
+        {[["scan", "Scan"], ["boxes", "Boxes"], ["table", "Table"], ["settings", "Settings"]].map(([k, l]) => (
           <button key={k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>{l}</button>
         ))}
       </nav>
@@ -81,7 +80,6 @@ export default function App() {
           </section>
         </main>
       )}
-      {tab === "find" && <FindTab act={act} onOpenBox={(code, well) => { setBox({ code, well }); setTab("boxes"); }} />}
       {tab === "table" && <SheetTab act={act} onOpenBox={(code, well) => { setBox({ code, well }); setTab("boxes"); }} />}
       {tab === "boxes" && <BoxesTab open={box} setOpen={setBox} act={act} />}
       {tab === "settings" && <SettingsTab act={act} />}

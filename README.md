@@ -38,9 +38,9 @@ position. Import them under **Settings** (.xlsx or .csv): a list with `Box` and 
 Boxes listed this way wait as *pending* until a scan of the physical box is confirmed and linked ("Which box is this?"), which
 attaches each tube's barcode to the position it sits in. Stock lists of containers that cannot be scanned are not what this is for.
 
-- **Find** searches every stock by tube barcode (scan a tube into the box), name or any column.
 - **Boxes** browses boxes by where they are kept (`/-80 Freezer/Shelf 2`, like folders) and shows each box as an editable grid.
-- **Table** is a spreadsheet of all stocks: click a cell to edit it (name, box, position, any column), click a header to sort, type under
+- **Table** is a spreadsheet of all stocks with a search box on top (scan a tube barcode, or type a name, strain, media; every word must
+  match somewhere). Click a cell to edit it (name, box, position, any column), click a header to sort, type under
   a header to filter, add or delete rows.
 - **Tubes move.** Before you confirm a scan, the Scan tab shows what will change in the inventory: tubes moved inside the box, moved in
   from another box, new tubes, tubes no longer in the box. Confirming records every tube at the position the scan found it (a tube is in
