@@ -6,6 +6,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Request, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -47,6 +48,17 @@ def create_app(settings: Settings | None = None, scanner=None) -> FastAPI:
     scan_lock = threading.Lock()
     app = FastAPI(title="RackReader")
     app.state.settings, app.state.store, app.state.scanner = settings, store, scanner
+
+    app.add_middleware(CORSMiddleware, allow_origins=[o.strip() for o in settings.origins.split(",") if o.strip()],
+                       allow_origin_regex=r"http://(localhost|127\.0\.0\.1)(:\d+)?", allow_methods=["*"], allow_headers=["*"])
+
+    @app.middleware("http")
+    async def private_network(request: Request, call_next):
+        # Chrome asks permission before a public https page may reach a service on this computer
+        resp = await call_next(request)
+        if request.headers.get("access-control-request-private-network"):
+            resp.headers["Access-Control-Allow-Private-Network"] = "true"
+        return resp
 
     # ---- helpers
     def record(sid):

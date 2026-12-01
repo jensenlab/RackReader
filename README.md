@@ -4,22 +4,31 @@ Reads the Data Matrix barcodes on a 96-tube rack (Thermo Matrix and Altemis tube
 lets a technician review and correct the result, and saves/exports it. Runs as a small web app on the
 lab computer that the scanner (Plustek OpticBook 4800) is attached to.
 
-## Run
+## Install (once) and use
+
+On the lab computer, in a terminal, once:
 
 ```bash
-brew install libdmtx            # macOS (Windows: the pylibdmtx wheel bundles it)
-python3 -m venv .venv && . .venv/bin/activate
-pip install -r requirements.txt
-(cd frontend && npm install && npm run build)
-python -m rackreader            # http://127.0.0.1:8000
+git clone https://github.com/jensenlab/RackReader && cd RackReader
+./install/install-macos.sh
 ```
 
-macOS may need `DYLD_LIBRARY_PATH=/opt/homebrew/lib`. Close the Image Capture app first: it holds the scanner.
+This installs libdmtx and the Python dependencies and registers a background service that starts at every
+login (no terminal needed afterwards). Then just open **https://jensenlab.github.io/RackReader/**.
+The page is a static site (deployed by `.github/workflows/deploy.yml`, like PlateTagsWebApp); it talks to
+the service on the same computer at `http://127.0.0.1:8000`, which holds the scanner, decoding and data
+(`~/RackReaderData`). Use Chrome, Edge or Firefox: Safari blocks an https page from reaching localhost
+(use `http://127.0.0.1:8000` there; the service also serves the app itself once `frontend` is built).
+Chrome may ask once to allow the site to connect to devices on your network: allow it.
+Remove with `./install/uninstall-macos.sh`. Close the Image Capture app: it holds the scanner.
 
-Settings (environment variables): `RACKREADER_DATA` (default `data/`), `RACKREADER_SCANNER`
+Development: `python -m rackreader` (needs `DYLD_LIBRARY_PATH=/opt/homebrew/lib` on macOS), and
+`cd frontend && npm run dev`. The Pages site only works for browsers on the computer running the service.
+
+Settings (environment variables): `RACKREADER_DATA`, `RACKREADER_SCANNER`
 (`auto|macos|windows|mock`), `RACKREADER_DPI` (300), `RACKREADER_SCAN_AREA` (`x,y,w,h` in inches, to
-scan only the holder), `RACKREADER_HOST`/`RACKREADER_PORT`, `CHESSINV_URL` (read-only barcode lookup).
-`RACKREADER_SCANNER=mock` replays the images in `testImages/` for development without hardware.
+scan only the holder), `RACKREADER_HOST`/`RACKREADER_PORT`, `RACKREADER_ORIGINS` (allowed web origins),
+`CHESSINV_URL` (read-only barcode lookup). `RACKREADER_SCANNER=mock` replays `testImages/`.
 
 ## How it works
 

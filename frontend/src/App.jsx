@@ -24,7 +24,7 @@ export default function App() {
   // poll the scanner and any scan that is still working
   useEffect(() => {
     const tick = () => {
-      api.scanner().then(setScanner).catch(() => setScanner({ ready: false, kind: "offline", detail: "cannot reach the RackReader server" }));
+      api.scanner().then(setScanner).catch(() => setScanner({ ready: false, kind: "offline", detail: "The RackReader service is not running on this computer. Run the installer once (see the README); after that it starts by itself when you log in." }));
       if (current && BUSY.has(current.state)) open(current.id).then(refreshList);
     };
     tick();

@@ -1,5 +1,14 @@
+// Served by the RackReader service itself: same origin. Served from GitHub Pages: talk to the service on this computer.
+const local = ["localhost", "127.0.0.1"].includes(location.hostname);
+export const BASE = import.meta.env.VITE_API_BASE ?? (local ? "" : "http://127.0.0.1:8000");
+
 async function call(path, opts = {}) {
-  const r = await fetch(`/api${path}`, opts);
+  let r;
+  try {
+    r = await fetch(`${BASE}/api${path}`, opts);
+  } catch {
+    throw new Error("OFFLINE");
+  }
   if (!r.ok) {
     let msg = r.statusText;
     try {
@@ -32,8 +41,8 @@ export const api = {
   inventory: (id) => call(`/scans/${id}/inventory`),
 };
 export const url = {
-  image: (id, overlay) => `/api/scans/${id}/image?overlay=${overlay}`,
-  well: (id, well, v) => `/api/scans/${id}/wells/${well}/image?v=${v}`,
-  csv: (id) => `/api/scans/${id}/export.csv`,
-  json: (id) => `/api/scans/${id}/export.json`,
+  image: (id, overlay) => `${BASE}/api/scans/${id}/image?overlay=${overlay}`,
+  well: (id, well, v) => `${BASE}/api/scans/${id}/wells/${well}/image?v=${v}`,
+  csv: (id) => `${BASE}/api/scans/${id}/export.csv`,
+  json: (id) => `${BASE}/api/scans/${id}/export.json`,
 };

@@ -22,3 +22,5 @@ class Settings:
     inventory_url: str = field(default_factory=lambda: _env("CHESSINV_URL", ""))  # e.g. http://labpc:8080
     frontend_dir: Path = field(default_factory=lambda: Path(_env("RACKREADER_FRONTEND",
                                str(Path(__file__).resolve().parent.parent / "frontend" / "dist"))))
+    # browser origins allowed to call the API (the GitHub Pages site); localhost is always allowed
+    origins: str = field(default_factory=lambda: _env("RACKREADER_ORIGINS", "https://jensenlab.github.io"))

@@ -55,3 +55,11 @@ def test_edit_expected_confirm_export(client, scan_id):
 def test_bad_upload(client):
     assert client.post("/api/scans/upload", files={"file": ("x.png", b"nope")}).status_code == 400
     assert client.get("/api/scans/nonexistent").status_code == 404
+
+
+def test_cors_for_pages_site(client):
+    r = client.options("/api/scanner", headers={"Origin": "https://jensenlab.github.io", "Access-Control-Request-Method": "GET",
+                                                "Access-Control-Request-Private-Network": "true"})
+    assert r.headers["access-control-allow-origin"] == "https://jensenlab.github.io"
+    assert r.headers["access-control-allow-private-network"] == "true"
+    assert "access-control-allow-origin" not in client.options("/api/scanner", headers={"Origin": "https://evil.example", "Access-Control-Request-Method": "GET"}).headers
