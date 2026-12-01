@@ -220,7 +220,7 @@ function BoxView({ code, focus, onBack, act, onChanged }) {
   const moveTube = (from, to) => { const t = at[from]; if (t && !at[to]) act(api.editStock(t.id, { well: to })).then((r) => { if (r) { setSel(to); load(); onChanged(); } }); };
   const putTube = (code) => act(api.putTube(box.barcode, sel, code)).then((r) => { if (r) { setLast(`${sel}: ${r.action}`); load(); onChanged(); setSel(nextEmpty(sel)); } });
   return (
-    <div>
+    <div className="boxview">
       <nav className="crumbs">
         <button onClick={() => onBack("/")}>All boxes</button>
         {box.place.split("/").filter(Boolean).map((s, i, a) => <button key={i} onClick={() => onBack("/" + a.slice(0, i + 1).join("/"))}>/ {s}</button>)}
@@ -236,13 +236,13 @@ function BoxView({ code, focus, onBack, act, onChanged }) {
       </div>
       <datalist id="folders">{folders.map((f) => <option key={f} value={f} />)}</datalist>
       <div className="rackcols boxcols">
-        <div className="wells" style={{ aspectRatio: (box.cols + 1) / (box.rows + 1), maxWidth: `calc((100dvh - 250px) * ${(box.cols + 1) / (box.rows + 1)})` }}>
+        <div className="wells card" style={{ "--ar": (box.cols + 1) / (box.rows + 1) }}>
           <WellGrid letters={box.rows} numbers={box.cols} sel={sel} onSelect={setSel} onMove={unlocked ? moveTube : undefined} cell={(well) => {
             const s = at[well];
             return { movable: !!s, empty: !s, cls: s ? (s.barcode ? "ok" : "suspect") : "empty", title: s ? s.label || s.barcode : "empty", text: s ? (s.label || s.barcode || "").slice(0, 6) : "·" };
           }} />
         </div>
-        <div className="side">
+        <div className="side card">
           <div className="legend"><span className="chip ok">tube scanned</span><span className="chip suspect">listed, not scanned</span><span className="chip">empty</span></div>
           {unlocked && (
           <div className="scanin">
