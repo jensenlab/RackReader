@@ -275,5 +275,24 @@ def render(gray: np.ndarray, result: dict, wells=None, rotated: bool = False, ci
     return vis
 
 
+def layout(gray: np.ndarray, result: dict, wells, rotated: bool = False) -> dict:
+    """Where each well sits in the picture ``render`` draws (its size and a ring radius, all in that picture's pixels), so the
+    browser can draw and click the status rings itself."""
+    img = canvas(gray, result["dpi"], result.get("turn", 0))
+    x0, y0, x1, y1 = result.get("view") or (0, 0, img.shape[1], img.shape[0])
+    if x1 <= x0 or y1 <= y0:
+        x0, y0, x1, y1 = 0, 0, img.shape[1], img.shape[0]
+    H, W = y1 - y0, x1 - x0
+    pitch = result["lattice"]["pitch"]
+    m = int(0.5 * pitch)
+    points = {}
+    for w in wells:
+        cx, cy = w["center"][0] - x0, w["center"][1] - y0
+        if rotated:
+            cx, cy = W - cx, H - cy
+        points[w["well"]] = [round(cy + m, 1), round(cx + m, 1)]
+    return {"width": H + m, "height": W + m, "radius": round(0.4 * pitch, 1), "points": points}
+
+
 def draw_overlay(gray: np.ndarray, scan: RackScan) -> np.ndarray:
     return render(gray, scan.to_dict(), [asdict(w) for w in scan.wells], scan.orientation == "rotated_180", circles=True)

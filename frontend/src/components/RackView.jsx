@@ -1,13 +1,12 @@
 import { useEffect, useState } from "react";
 import { api, url } from "../api";
 import WellPanel from "./WellPanel";
-import WellGrid from "./WellGrid";
+import RackPicture from "./RackPicture";
 import ImportPanel from "./ImportPanel";
 import { StateChip } from "./SavedRacks";
 
 export default function RackView({ scan, onChange, act, onOpenBox, onBack }) {
   const [sel, setSel] = useState("A1");
-  const [overlay, setOverlay] = useState(false);
   const [inv, setInv] = useState(null);
   const [link, setLink] = useState("");
   const [check, setCheck] = useState(null);
@@ -95,7 +94,6 @@ export default function RackView({ scan, onChange, act, onOpenBox, onBack }) {
         {!locked && check && issues.length === 0 && <span className="ok-text">The tubes match the box list.</span>}
         {changes > 0 && <button className="status" onClick={() => toggle("changes")}>Confirming makes {changes} change{changes === 1 ? "" : "s"} to the inventory</button>}
         <span className="grow" />
-        <label className="chk"><input type="checkbox" checked={overlay} onChange={(e) => setOverlay(e.target.checked)} /> Show read results on the picture</label>
         <a className="btn" href={url.csv(scan.id)}>Download CSV</a>
         <a className="btn" href={url.json(scan.id)}>JSON</a>
         {pop === "issues" && <div className="pop"><b>To look at before confirming</b><ul className="blockers">{issues.map((b) => <li key={b}>{b}</li>)}</ul></div>}
@@ -118,19 +116,14 @@ export default function RackView({ scan, onChange, act, onOpenBox, onBack }) {
 
       {/* 3. Review: the plate map, the picture, and the selected well */}
       <div className="rackcols">
-        <div className="leftcol">
-          <div className="wells card">
-            <WellGrid sel={sel} onSelect={setSel} cell={(name) => {
-              const w = byWell[name];
-              const v = verdict[name]?.result;
-              const cls = [w.status, check && (check.missing.includes(name) ? "v-missing" : check.unlisted.includes(name) ? "v-unexpected" : ""),
-                           v ? "v-" + v : "", w.flags.includes("duplicate") ? "dup" : ""].join(" ");
-              return { cls, title: `${name}: ${scan.names?.[w.code] || check?.names?.[name] || w.code || w.status}`,
-                       text: w.code ? w.code.slice(-4) : w.status === "empty" ? "·" : "?" };
-            }} />
-          </div>
-          <div className="pic card"><img src={url.image(scan.id, overlay) + `&v=${rack.orientation}-${JSON.stringify(rack.counts)}`} alt="the box, A1 at top left" /></div>
-        </div>
+        <RackPicture scan={scan} sel={sel} onSelect={setSel} info={(name) => {
+          const w = byWell[name];
+          const v = verdict[name]?.result;
+          const cls = [w.status, check && (check.missing.includes(name) ? "v-missing" : check.unlisted.includes(name) ? "v-unexpected" : ""),
+                       v ? "v-" + v : "", w.flags.includes("duplicate") ? "dup" : ""].join(" ");
+          const who = scan.names?.[w.code] || check?.names?.[name] || w.code;
+          return { cls, title: `${name}: ${who || w.status}${w.flags.length ? " (" + w.flags.join(", ").replaceAll("_", " ") + ")" : ""}` };
+        }} />
         <div className="side card">
           {well && <WellPanel scan={scan} name={scan.names?.[well.code] || check?.names?.[well.well]} well={well} verdict={verdict[well.well]} locked={locked}
                               onEdit={(body) => run(api.editWell(scan.id, well.well, body))} />}

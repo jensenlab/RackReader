@@ -27,6 +27,14 @@ def test_scan_runs_and_reads(client, scan_id):
     assert client.get("/api/scanner").json()["ready"]
 
 
+def test_layout_matches_the_picture(client, scan_id):
+    lay = client.get(f"/api/scans/{scan_id}/layout").json()
+    assert len(lay["points"]) == 96 and lay["radius"] > 10
+    a1, a2, b1 = lay["points"]["A1"], lay["points"]["A2"], lay["points"]["B1"]
+    assert a1[0] < a2[0] and abs(a1[1] - a2[1]) < 5   # numbers run across, letters down: A1 is top left
+    assert b1[1] > a1[1] and all(0 < x < lay["width"] and 0 < y < lay["height"] for x, y in lay["points"].values())
+
+
 def test_images(client, scan_id):
     assert client.get(f"/api/scans/{scan_id}/image").headers["content-type"] == "image/jpeg"
     assert client.get(f"/api/scans/{scan_id}/image?overlay=true").status_code == 200

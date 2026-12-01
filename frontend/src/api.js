@@ -26,6 +26,7 @@ export const api = {
   config: () => call("/config"),
   scanner: () => call("/scanner"),
   scans: (p = {}) => call("/scans?" + new URLSearchParams(Object.fromEntries(Object.entries(p).filter(([, v]) => v !== "" && v != null)))),
+  layout: (id) => call(`/scans/${id}/layout`),
   scan: (id) => call(`/scans/${id}`),
   startScan: (dpi) => call(`/scans?dpi=${dpi}`, { method: "POST" }),
   upload: (file, dpi) => {

@@ -19,7 +19,7 @@ from .inventory import InventoryError
 from .scanner import ScannerError, get_scanner
 from .store import Store, now
 from .vision import draw_overlay, read_rack
-from .vision.pipeline import canvas, normalize, render
+from .vision.pipeline import canvas, layout, normalize, render
 
 MAX_UPLOAD = 60 * 1024 * 1024
 
@@ -172,6 +172,15 @@ def create_app(settings: Settings | None = None, scanner=None) -> FastAPI:
             img = cv2.resize(img, None, fx=width / img.shape[1], fy=width / img.shape[1], interpolation=cv2.INTER_AREA)
         ok, png = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 85])
         return Response(png.tobytes(), media_type="image/jpeg")
+
+    @app.get("/api/scans/{sid}/layout")
+    def scan_layout(sid: str):
+        """Pixel positions of the wells in the picture, for drawing and clicking them in the browser."""
+        rec = record(sid)
+        if not rec["result"] or not rec["image"] or not Path(rec["image"]).exists():
+            raise HTTPException(404, "not read yet")
+        rack = review.effective(rec["result"], rec["edits"])
+        return layout(cv2.imread(rec["image"], cv2.IMREAD_GRAYSCALE), rec["result"], rack["wells"], rack["orientation"] == "rotated_180")
 
     @app.get("/api/scans/{sid}/wells/{well}/image")
     def well_image(sid: str, well: str, size: int = 360):
