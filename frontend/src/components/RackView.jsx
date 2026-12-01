@@ -3,8 +3,9 @@ import { api, url } from "../api";
 import WellPanel from "./WellPanel";
 import WellGrid from "./WellGrid";
 import ImportPanel from "./ImportPanel";
+import { StateChip } from "./SavedRacks";
 
-export default function RackView({ scan, onChange, act, onOpenBox }) {
+export default function RackView({ scan, onChange, act, onOpenBox, onBack }) {
   const [sel, setSel] = useState("A1");
   const [overlay, setOverlay] = useState(false);
   const [expected, setExpected] = useState("");
@@ -15,6 +16,8 @@ export default function RackView({ scan, onChange, act, onOpenBox }) {
   const [diff, setDiff] = useState(null);
   const [importing, setImporting] = useState(false);
   const [boxName, setBoxName] = useState("");
+  const [pop, setPop] = useState("");           // which popover above the save bar is open
+  const [comparing, setComparing] = useState(false);
   const [invConfigured, setInvConfigured] = useState(false);
   useEffect(() => { api.integration().then((c) => setInvConfigured(c.configured)).catch(() => {}); }, []);
 
@@ -43,9 +46,18 @@ export default function RackView({ scan, onChange, act, onOpenBox }) {
   const well = byWell[sel];
   const run = (p) => act(p).then((s) => s && onChange(s));
 
+  const issues = [...blockers, ...(check && !locked ? [
+    ...(check.missing.length ? [`The list has tubes, but none was found at: ${check.missing.join(", ")}`] : []),
+    ...(check.unlisted.length ? [`A tube was found where the list has none: ${check.unlisted.join(", ")}`] : []),
+  ] : [])];
+  const changes = diff && !locked ? diff.changes : 0;
+  const toggle = (k) => setPop(pop === k ? "" : k);
+
   return (
     <div className="rack">
-      <div className="bar">
+      {/* 1. Which rack is this: identity, state and view options */}
+      <div className="bar rackhead">
+        <button className="back" title="Back to the list of saved racks" onClick={onBack}>‹ Saved racks</button>
         <label>Rack barcode
           <input key={rack.box_code} defaultValue={rack.box_code} disabled={locked}
                  onBlur={(e) => e.target.value !== rack.box_code && run(api.editRack(scan.id, { box_code: e.target.value }))} />
@@ -54,14 +66,20 @@ export default function RackView({ scan, onChange, act, onOpenBox }) {
           <input value={boxName} disabled={locked} placeholder="e.g. Box 05" onChange={(e) => setBoxName(e.target.value)}
                  onBlur={() => boxName !== (scan.box?.name || "") && run(api.editRack(scan.id, { box_name: boxName }))} />
         </label>
+        <StateChip state={scan.state} />
         <span className="counts">{Object.entries(rack.counts).map(([k, v]) => <span key={k} className={`chip ${k}`}>{v} {k}</span>)}</span>
-        <label className="chk"><input type="checkbox" checked={overlay} onChange={(e) => setOverlay(e.target.checked)} /> Overlay</label>
         {rack.orientation === "unknown" && !locked && (
           <span className="bad-text small">No box code found, so A1 is assumed top-left.{" "}
             <button onClick={() => run(api.editRack(scan.id, { orientation: "rotated_180" }))}>Flip 180°</button></span>
         )}
+        <span className="grow" />
+        <label className="chk"><input type="checkbox" checked={overlay} onChange={(e) => setOverlay(e.target.checked)} /> Overlay</label>
+        <button onClick={() => setComparing(true)}>Compare to a list…</button>
+        <a className="btn" href={url.csv(scan.id)}>CSV</a>
+        <a className="btn" href={url.json(scan.id)}>JSON</a>
       </div>
 
+      {/* 2. Review the read: the plate map and picture, and the selected well on its own */}
       <div className="rackcols">
         <div className="leftcol">
           <div className="wells">
@@ -76,80 +94,78 @@ export default function RackView({ scan, onChange, act, onOpenBox }) {
           </div>
           <div className="pic"><img src={url.image(scan.id, overlay) + `&v=${rack.orientation}-${JSON.stringify(rack.counts)}`} alt="the box, A1 at top left" /></div>
         </div>
-
         <div className="side">
           {well && <WellPanel scan={scan} name={scan.names?.[well.code] || check?.names?.[well.well]} well={well} verdict={verdict[well.well]} locked={locked}
                               onEdit={(body) => run(api.editWell(scan.id, well.well, body))} />}
-
-          <details className="expect">
-          <summary>Expected layout (optional)</summary>
-          <textarea rows={4} placeholder={"well,code\nA1,0123456789"} value={expected} onChange={(e) => setExpected(e.target.value)} />
-          <button disabled={!expected.trim()} onClick={() => run(api.setExpected(scan.id, expected))}>Compare</button>
-          {comparison && (
-            <p className={comparison.ok ? "ok-text" : "bad-text"}>
-              {comparison.ok ? "Matches the expected layout." : Object.entries(comparison.summary).map(([k, v]) => `${v} ${k.replace("_", " ")}`).join(", ")}
-            </p>
-          )}
-          </details>
-
-          <h3>Save</h3>
-          {!locked && scan.box && !boxKnown && (
-            <label>Which box is this?
-              <select value={link} onChange={(e) => setLink(e.target.value)}>
-                <option value="">A new box (not in any list)</option>
-                {(scan.pending_boxes || []).map((b) => <option key={b.barcode} value={b.barcode}>{b.name} (listed, {b.stocks} positions)</option>)}
-              </select>
-            </label>
-          )}
-          {!locked && !boxKnown && <button onClick={() => setImporting(true)}>Import an organism list for this box…</button>}
-          {!locked && boxKnown && <p className="muted small">Known box: {scan.box.name || rack.box_code}, {scan.box.listed} positions listed.</p>}
-          {check && (check.missing.length > 0 || check.unlisted.length > 0) && !locked && (
-            <div className="bad-text small">
-              {check.missing.length > 0 && <p>The list has tubes, but none was found at: {check.missing.join(", ")} (dashed red).</p>}
-              {check.unlisted.length > 0 && <p>A tube was found where the list has none: {check.unlisted.join(", ")} (dashed red).</p>}
-            </div>
-          )}
-          {check && check.missing.length === 0 && check.unlisted.length === 0 && !locked && <p className="ok-text small">The tubes found match the positions in the list.</p>}
-          {diff && diff.changes > 0 && !locked && <InventoryDiff diff={diff} />}
-          {blockers.length > 0 && !locked && <ul className="blockers">{blockers.map((b) => <li key={b}>{b}</li>)}</ul>}
-          {locked ? (
-            <>
-              <p className="ok-text">Confirmed {scan.confirmed_by && `by ${scan.confirmed_by}`}</p>
-              <button onClick={() => run(api.reopen(scan.id))}>Reopen</button>
-            </>
-          ) : (
-            <div className="row">
-              <input placeholder="Your name" value={user} onChange={(e) => { setUser(e.target.value); localStorage.setItem("rr-user", e.target.value); }} />
-              <button className="primary" disabled={blockers.length > 0} onClick={() => run(api.confirm(scan.id, user, link || null))}>Confirm rack</button>
-            </div>
-          )}
-          <div className="row">
-            <a className="btn" href={url.csv(scan.id)}>Download CSV</a>
-            <a className="btn" href={url.json(scan.id)}>Download JSON</a>
-          </div>
-
-          {locked && (
-            <>
-              <p><button onClick={() => onOpenBox(rack.box_code)}>Open this box in the inventory</button></p>
-              {invConfigured && (
-                <>
-                  <h3>CHESSInventory</h3>
-                  <p className="muted small">Moves each tube into this rack’s container on the CHESSInventory server.</p>
-                  <div className="row">
-                    <button onClick={() => act(api.invPreview(scan.id)).then((r) => r && setInv({ plan: r }))}>Preview moves</button>
-                    <button className="primary" disabled={!inv?.plan?.summary?.move} onClick={() => act(api.invApply(scan.id)).then((r) => r && setInv(r))}>
-                      Move {inv?.plan?.summary?.move || 0} tubes
-                    </button>
-                  </div>
-                  {inv && <p>{Object.entries(inv.plan.summary).map(([k, v]) => `${v} ${k.replace("_", " ")}`).join(", ")}
-                    {inv.moved !== undefined && ` · moved ${inv.moved}`}</p>}
-                  {inv?.failed?.length > 0 && <ul className="blockers">{inv.failed.map((f) => <li key={f.code}>{f.code}: {f.error}</li>)}</ul>}
-                </>
-              )}
-            </>
-          )}
         </div>
       </div>
+
+      {/* 3. Save it: which box, what will change, and the confirm button */}
+      <div className="savebar">
+        {pop === "issues" && <div className="pop"><b>To look at before confirming</b><ul className="blockers">{issues.map((b) => <li key={b}>{b}</li>)}</ul></div>}
+        {pop === "changes" && diff && <div className="pop"><InventoryDiff diff={diff} /></div>}
+        {pop === "chess" && (
+          <div className="pop">
+            <b>CHESSInventory</b>
+            <p className="muted small">Moves each tube into this rack’s container on the CHESSInventory server.</p>
+            <div className="row">
+              <button onClick={() => act(api.invPreview(scan.id)).then((r) => r && setInv({ plan: r }))}>Preview moves</button>
+              <button className="primary" disabled={!inv?.plan?.summary?.move} onClick={() => act(api.invApply(scan.id)).then((r) => r && setInv(r))}>
+                Move {inv?.plan?.summary?.move || 0} tubes
+              </button>
+            </div>
+            {inv && <p>{Object.entries(inv.plan.summary).map(([k, v]) => `${v} ${k.replace("_", " ")}`).join(", ")}{inv.moved !== undefined && ` · moved ${inv.moved}`}</p>}
+            {inv?.failed?.length > 0 && <ul className="blockers">{inv.failed.map((f) => <li key={f.code}>{f.code}: {f.error}</li>)}</ul>}
+          </div>
+        )}
+
+        {locked ? (
+          <>
+            <span className="ok-text">Confirmed{scan.confirmed_by && ` by ${scan.confirmed_by}`}</span>
+            <button onClick={() => onOpenBox(rack.box_code)}>Open this box in the inventory</button>
+            {invConfigured && <button onClick={() => toggle("chess")}>CHESSInventory…</button>}
+            <span className="grow" />
+            <button onClick={() => run(api.reopen(scan.id))}>Reopen to edit</button>
+          </>
+        ) : (
+          <>
+            {scan.box && !boxKnown ? (
+              <label className="inline">Which box is this?
+                <select value={link} onChange={(e) => setLink(e.target.value)}>
+                  <option value="">A new box (not in any list)</option>
+                  {(scan.pending_boxes || []).map((b) => <option key={b.barcode} value={b.barcode}>{b.name} (listed, {b.stocks} positions)</option>)}
+                </select>
+              </label>
+            ) : boxKnown ? <span className="muted small">Known box: {scan.box.name || rack.box_code}, {scan.box.listed} positions listed.</span> : null}
+            {!boxKnown && <button onClick={() => setImporting(true)}>Import an organism list…</button>}
+            {issues.length > 0 && <button className="status bad" onClick={() => toggle("issues")}>{issues.length} thing{issues.length === 1 ? "" : "s"} to look at</button>}
+            {check && issues.length === 0 && <span className="ok-text small">Matches the box list.</span>}
+            {changes > 0 && <button className="status" onClick={() => toggle("changes")}>{changes} inventory change{changes === 1 ? "" : "s"}</button>}
+            <span className="grow" />
+            <input placeholder="Your name" value={user} onChange={(e) => { setUser(e.target.value); localStorage.setItem("rr-user", e.target.value); }} />
+            <button className="primary" disabled={blockers.length > 0} title={blockers.length ? "Fix the items listed first" : ""} onClick={() => run(api.confirm(scan.id, user, link || null))}>Confirm rack</button>
+          </>
+        )}
+      </div>
+
+      {comparing && (
+        <div className="modal" onClick={() => setComparing(false)}>
+          <div className="modalbox" onClick={(e) => e.stopPropagation()}>
+            <h3>Compare to an expected layout</h3>
+            <p className="muted small">One tube per line as <code>well,code</code>. Wells that differ are outlined on the plate map.</p>
+            <textarea rows={8} placeholder={"well,code\nA1,0123456789"} value={expected} onChange={(e) => setExpected(e.target.value)} />
+            {comparison && (
+              <p className={comparison.ok ? "ok-text" : "bad-text"}>
+                {comparison.ok ? "Matches the expected layout." : Object.entries(comparison.summary).map(([k, v]) => `${v} ${k.replace("_", " ")}`).join(", ")}
+              </p>
+            )}
+            <div className="row">
+              <button className="primary" disabled={!expected.trim()} onClick={() => run(api.setExpected(scan.id, expected))}>Compare</button>
+              <button onClick={() => setComparing(false)}>Close</button>
+            </div>
+          </div>
+        </div>
+      )}
       {importing && (
         <div className="modal" onClick={() => setImporting(false)}>
           <div className="modalbox" onClick={(e) => e.stopPropagation()}>

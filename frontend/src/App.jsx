@@ -75,12 +75,8 @@ export default function App() {
       <div className="content">
       {tab === "racks" && (viewing && current ? (
         <main>
-          <nav className="crumbs">
-            <button onClick={() => setViewing(false)}>Saved racks</button>
-            <span className="crumb-now">/ {current.rack?.box_code || current.box_code || "rack"}</span>
-          </nav>
           <section>
-            <RackView scan={current} onChange={(s) => { setCurrent(s); refreshList(); }} act={act} onOpenBox={(code) => { setBox({ code }); setTab("boxes"); }} />
+            <RackView scan={current} onBack={() => setViewing(false)} onChange={(s) => { setCurrent(s); refreshList(); }} act={act} onOpenBox={(code) => { setBox({ code }); setTab("boxes"); }} />
           </section>
         </main>
       ) : <SavedRacks reloadKey={listKey} act={act} currentId={current?.id} onOpen={show} />)}
