@@ -18,7 +18,7 @@ export default function BoxesTab({ open, setOpen, act }) {
   const setView = (m) => { setMode(m); localStorage.setItem("rr-boxview", m); };
 
   const segs = path.split("/").filter(Boolean);
-  if (open) return <BoxView code={open.code} focus={open.well} onBack={() => setOpen(null)} act={act} onChanged={load} />;
+  if (open) return <BoxView code={open.code} focus={open.well} onBack={(p) => { setPath(p || "/"); setOpen(null); }} act={act} onChanged={load} />;
 
   const moveTo = (code, folder) => act(api.editBox(code, { place: folder })).then(load);
   const drop = (folder) => (e) => { e.preventDefault(); setOver(""); const c = e.dataTransfer.getData("text/box"); if (c) moveTo(c, folder); };
@@ -159,7 +159,11 @@ function BoxView({ code, focus, onBack, act, onChanged }) {
   const putTube = (code) => act(api.putTube(box.barcode, sel, code)).then((r) => { if (r) { setLast(`${sel}: ${r.action}`); load(); onChanged(); setSel(nextEmpty(sel)); } });
   return (
     <div>
-      <nav className="crumbs"><button onClick={onBack}>← All boxes</button></nav>
+      <nav className="crumbs">
+        <button onClick={() => onBack("/")}>All boxes</button>
+        {box.place.split("/").filter(Boolean).map((s, i, a) => <button key={i} onClick={() => onBack("/" + a.slice(0, i + 1).join("/"))}>/ {s}</button>)}
+        <span className="crumb-now">/ {box.name || box.barcode}</span>
+      </nav>
       <div className="bar">
         <label>Box name<input value={name} onChange={(e) => setName(e.target.value)} onBlur={() => name !== box.name && save({ name })} /></label>
         <label>Where it is kept (folders, like /Freezer 2/Shelf 3)<input list="folders" value={place} onChange={(e) => setPlace(e.target.value)} onBlur={() => place !== box.place && save({ place })} /></label>

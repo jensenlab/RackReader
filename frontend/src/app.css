@@ -96,3 +96,4 @@ aside li.sel { border-color:var(--accent); } aside small { color:var(--muted); }
 .acts button { padding:0 6px; } .list { width:100%; border-collapse:collapse; } .list th { text-align:left; color:var(--muted); font-weight:500; padding:6px 8px; }
 .list td { padding:8px; border-top:1px solid var(--line); } .list tbody tr { cursor:pointer; } .list tbody tr:hover { background:var(--card); }
 .scanin { margin-bottom:12px; display:grid; gap:4px; }
+.crumb-now { padding:4px 6px; font-weight:600; }
