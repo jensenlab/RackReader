@@ -1,6 +1,7 @@
 """What the web app needs from a scanner, whatever the OS."""
 import json
 import subprocess
+import sys
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from pathlib import Path
@@ -40,7 +41,9 @@ def run_helper(cmd, timeout) -> list:
     """Run a helper that prints one JSON event per line (``error`` events carry ``kind`` and ``message``;
     exit codes 3/4/5 mean timeout/busy/none). Returns the events, or raises ScannerError."""
     try:
-        p = subprocess.run([str(c) for c in cmd], capture_output=True, text=True, timeout=timeout)
+        # on Windows the service runs without a console, so keep the helper from flashing a window open
+        flags = 0x08000000 if sys.platform == "win32" else 0  # CREATE_NO_WINDOW
+        p = subprocess.run([str(c) for c in cmd], capture_output=True, text=True, timeout=timeout, creationflags=flags)
     except subprocess.TimeoutExpired:
         raise ScannerError("timeout", "the scanner helper did not respond")
     except OSError as e:

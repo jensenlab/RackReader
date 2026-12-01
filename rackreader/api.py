@@ -1,4 +1,5 @@
 """HTTP API and the web app. One scan at a time; everything else is read/edit of stored scans."""
+import time
 import json
 import threading
 from pathlib import Path
@@ -104,11 +105,22 @@ def create_app(settings: Settings | None = None, scanner=None) -> FastAPI:
         except Exception as e:  # keep the failure with the scan so the operator sees it
             store.update(sid, state="failed", error=f"{type(e).__name__}: {e}")
 
+    def scan_waking(area, sid, dpi):
+        """A scanner that went to sleep often does not show up until it has been asked a few times, so when none is found
+        try again (each try waits for the device to appear) before giving up."""
+        for attempt in range(settings.wake_attempts):
+            try:
+                return scanner.scan(store.images, sid, dpi, area)
+            except ScannerError as e:
+                if e.kind != "none" or attempt == settings.wake_attempts - 1:
+                    raise
+                time.sleep(settings.wake_pause)
+
     def run_scan(sid, dpi):
         try:
             with scan_lock:
                 area = tuple(float(v) for v in settings.scan_area.split(",")) if settings.scan_area else None
-                path = scanner.scan(store.images, sid, dpi, area)
+                path = scan_waking(area, sid, dpi)
         except ScannerError as e:
             store.update(sid, state="failed", error=f"{e.kind}: {e.message}")
             return

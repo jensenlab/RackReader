@@ -147,3 +147,29 @@ def test_scan_list_pages_searches_and_sorts(tmp_path):
     assert st.list(q="ana", state="confirmed")["total"] == 1 and st.list(state="failed")["total"] == 0
     asc = st.list(limit=3, sort="box_code", desc=False)["items"]
     assert [x["box_code"] for x in asc] == ["BOX00", "BOX01", "BOX02"]
+
+
+def test_scan_retries_when_a_sleeping_scanner_is_not_found(tmp_path):
+    import time
+    from pathlib import Path
+    from rackreader.scanner import ScannerError
+    from rackreader.scanner.mock import MockScanner
+
+    class Sleepy(MockScanner):
+        asked = 0
+
+        def scan(self, out_dir, name, dpi, area=None):
+            Sleepy.asked += 1
+            if Sleepy.asked < 3:
+                raise ScannerError("none", "no scanner found")
+            return super().scan(out_dir, name, dpi, area)
+
+    s = Settings(data_dir=tmp_path, scanner="mock", mock_images="testImages", frontend_dir=tmp_path / "none", wake_attempts=3, wake_pause=0)
+    c = TestClient(create_app(s, Sleepy("testImages")))
+    sid = c.post("/api/scans").json()["id"]
+    for _ in range(100):
+        st = c.get(f"/api/scans/{sid}").json()["state"]
+        if st in ("review", "failed"):
+            break
+        time.sleep(0.2)
+    assert st == "review" and Sleepy.asked == 3

@@ -17,6 +17,9 @@ class Settings:
     scan_dpi: int = field(default_factory=lambda: int(_env("RACKREADER_DPI", "300")))
     # inches x,y,w,h of the rack holder on the glass; empty scans the whole bed
     scan_area: str = field(default_factory=lambda: _env("RACKREADER_SCAN_AREA", ""))
+    # a sleeping scanner may need to be asked more than once: tries per scan, and seconds between them
+    wake_attempts: int = field(default_factory=lambda: int(_env("RACKREADER_WAKE_ATTEMPTS", "3")))
+    wake_pause: float = field(default_factory=lambda: float(_env("RACKREADER_WAKE_PAUSE", "4")))
     host: str = field(default_factory=lambda: _env("RACKREADER_HOST", "127.0.0.1"))
     port: int = field(default_factory=lambda: int(_env("RACKREADER_PORT", "8000")))
     inventory_url: str = field(default_factory=lambda: _env("CHESSINV_URL", ""))  # e.g. http://labpc:8080

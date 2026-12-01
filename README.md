@@ -58,8 +58,25 @@ there under their barcodes; this tool creates nothing in CHESSInventory and mode
 
 ## Windows
 
-`install\install-windows.ps1` (PowerShell) sets up Python, installs the dependencies and registers a logon task, like the macOS
-installer. Scanning uses WIA through `rackreader/scanner/native/windows_scan.ps1` (nothing to install). Not yet run on Windows.
+`install\install-windows.ps1` (PowerShell; Python 3.10+ from python.org with "Add to PATH") sets up a virtual environment,
+installs the dependencies, checks that the barcode library loads, registers a logon task and waits until the service answers.
+The task starts at every logon, restarts on failure and keeps running on battery. Remove it with `install\uninstall-windows.ps1`.
+
+Scanning uses WIA (built into Windows, nothing to install) through `rackreader/scanner/native/windows_scan.ps1`. The service has
+no console window, so its log is `%USERPROFILE%\RackReaderData\service.log`. **None of this has run on Windows yet**; the
+command-line handling, status caching and log redirection are covered by tests with a stand-in helper.
+
+If something does not work, in order:
+
+1. `.venv\Scripts\python.exe -m rackreader` in a PowerShell window shows errors directly. "barcode library did not load" means
+   the Microsoft Visual C++ Redistributable (x64) is missing: https://aka.ms/vs/17/release/vc_redist.x64.exe
+2. `powershell -File rackreader\scanner\native\windows_scan.ps1 probe` prints `{"event":"ready","name":...}` when WIA sees the
+   scanner. "No scanner found" points at the driver or the cable; check that the scanner works in "Windows Fax and Scan".
+3. `powershell -File rackreader\scanner\native\windows_scan.ps1 scan -Dpi 300 -Out C:\temp\test.png` makes a test scan.
+   If the image is the wrong size or colour, a property name in the helper does not match what the OpticBook driver exposes
+   (the helper ignores properties a driver lacks, so this is the likeliest fix: print `$item.Properties` to see the names).
+4. Close any other scanning program (including Plustek's own software): WIA allows one at a time.
+5. The Pages site must reach `http://127.0.0.1:8000` from the browser; a security product that blocks localhost would stop it.
 
 ## How it works
 
@@ -67,7 +84,7 @@ installer. Scanning uses WIA through `rackreader/scanner/native/windows_scan.ps1
   cascade of image variants, validates codes against the tube formats (`\d{10}` Thermo, `AL\d{8}` Altemis),
   reads the rack's box code to decide orientation (A1 top-left or loaded 180°). Scans are normalized to
   300 dpi, which decodes best. Wells are `ok`, `suspect`, `unreadable` or `empty`.
-- `rackreader/scanner/`: macOS via a Swift ImageCaptureCore helper (compiled on first use); Windows (WIA) via a PowerShell helper (written, untested).
+- `rackreader/scanner/`: macOS via a Swift ImageCaptureCore helper (compiled on first use); Windows (WIA) via a PowerShell helper (written, untested on real hardware).
 - `rackreader/review.py`: corrections are stored against lattice positions, so changing the orientation
   renames wells correctly. A rack can only be confirmed when every well is resolved, the box code and
   orientation are set, and no code appears twice. An expected layout (CSV `well,code`) can be compared.

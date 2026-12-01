@@ -176,3 +176,5 @@ button, .btn, input, select, textarea { font-size:13px; line-height:20px; } .chi
 .boxview > .boxlistslot { flex:1; min-height:0; display:flex; flex-direction:column; } .boxview > .boxlistslot[hidden] { display:none; }
 .sheet td.picked { outline:2px solid var(--accent); outline-offset:-2px; background:rgba(80,130,255,.18); } .sheet td { cursor:default; }
 .sheet tr.picked td { background:rgba(80,130,255,.2); } .sheet td.picked { outline:none; background:none; }
+.rackcols > .picwrap { align-self:start; } .picwrap svg { align-self:start; }
+.rackcols > .picwrap { height:auto; width:calc((100dvh - 212px) * var(--ar, 1.5)); max-width:calc(100vw - 420px); }

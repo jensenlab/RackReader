@@ -30,7 +30,9 @@ try {
         SetProp "Vertical Extent" ($a[3] * $Dpi)
     }
     Emit @{ event = "scanning" }
-    $img = $item.Transfer("{B96B3CAF-0728-11D3-9D7B-0000F81EF32E}")   # PNG
+    try { $img = $item.Transfer("{B96B3CAF-0728-11D3-9D7B-0000F81EF32E}") }   # PNG
+    catch { $img = $item.Transfer() }                                          # a driver that cannot make PNG: take its own format
+    if ($img.FileExtension -and ("." + $img.FileExtension) -ne [IO.Path]::GetExtension($Out)) { $Out = [IO.Path]::ChangeExtension($Out, $img.FileExtension) }
     if (Test-Path $Out) { Remove-Item $Out -Force }
     $img.SaveFile($Out)
     Emit @{ event = "saved"; path = $Out }

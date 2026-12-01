@@ -25,7 +25,7 @@ export default function RackPicture({ scan, sel, onSelect, info }) {
   const entries = Object.entries(lay.points);
   return (
     <div className="picwrap card pic" style={{ "--ar": lay.width / lay.height }} tabIndex={0} onKeyDown={move}>
-      <svg viewBox={`0 0 ${lay.width} ${lay.height}`} role="img" aria-label="the box, A1 at the top left">
+      <svg viewBox={`0 0 ${lay.width} ${lay.height}`} preserveAspectRatio="xMidYMin meet" role="img" aria-label="the box, A1 at the top left">
         <image href={url.image(scan.id, false) + `&v=${sig}`} width={lay.width} height={lay.height} />
         {entries.filter(([w]) => w !== sel).map(([w, p]) => ring(w, p))}
         {sel && lay.points[sel] && ring(sel, lay.points[sel])}

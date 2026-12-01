@@ -44,3 +44,39 @@ sys.exit(4)
 def test_missing_powershell_is_reported(monkeypatch):
     monkeypatch.setattr(windows, "_cmd", lambda *a: ["definitely-not-a-program-xyz", *a])
     assert windows.WindowsScanner().status().kind == "unsupported"
+
+
+def test_helper_runs_without_a_console_window_on_windows(monkeypatch):
+    seen = {}
+
+    class Done:
+        stdout, stderr, returncode = "", "", 0
+
+    monkeypatch.setattr(base.subprocess, "run", lambda cmd, **kw: seen.update(kw) or Done())
+    monkeypatch.setattr(base.sys, "platform", "win32")
+    base.run_helper(["x"], 5)
+    assert seen["creationflags"] == 0x08000000
+    monkeypatch.setattr(base.sys, "platform", "darwin")
+    base.run_helper(["x"], 5)
+    assert seen["creationflags"] == 0
+
+
+def test_status_is_cached_for_a_few_seconds(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(base, "run_helper", lambda cmd, timeout: calls.append(cmd) or [{"event": "ready", "name": "S"}])
+    monkeypatch.setattr(windows, "run_helper", base.run_helper)
+    s = windows.WindowsScanner()
+    s.status(); s.status()
+    assert len(calls) == 1
+    s._seen = (s._seen[0] - 60, s._seen[1])
+    s.status()
+    assert len(calls) == 2
+
+
+def test_service_without_console_streams_logs_to_a_file(tmp_path, monkeypatch):
+    import rackreader.__main__ as m
+    monkeypatch.setattr(m.sys, "stdout", None)
+    monkeypatch.setattr(m.sys, "stderr", None)
+    m.ensure_streams(tmp_path / "data")
+    m.sys.stderr.write("hello\n")
+    assert "hello" in (tmp_path / "data" / "service.log").read_text()
