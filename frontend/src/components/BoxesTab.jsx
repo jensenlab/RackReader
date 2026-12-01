@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import WellGrid from "./WellGrid";
 import ImportPanel from "./ImportPanel";
+import { useAsk } from "./Ask";
 import { BoxIcon, FolderIcon, GridIcon, ListIcon, PlusIcon } from "./Icons";
 
 const SIZES = [["8 × 12 (96 tubes)", 8, 12], ["9 × 9 (81 tubes)", 9, 9], ["10 × 10 (100 tubes)", 10, 10], ["5 × 5 (25 tubes)", 5, 5]];
@@ -19,6 +20,7 @@ export default function BoxesTab({ open, setOpen, act }) {
   const [text, setText] = useState("");
   const [ctx, setCtx] = useState(null);         // right-click menu {x, y, key}
   const slow = useRef();
+  const [ask, askDialog] = useAsk();
   const load = useCallback(() => act(api.browse(path)).then((d) => d && setDir(d)), [path, act]);
   useEffect(() => { load(); }, [load, open]);
   useEffect(() => { setSel(""); setRenaming(""); }, [path]);
@@ -55,7 +57,8 @@ export default function BoxesTab({ open, setOpen, act }) {
     const d = await act(api.browse(path));
     if (d) { setDir(d); setSel("f:" + n); setText(n); setRenaming("f:" + n); }
   };
-  const deleteFolder = (f) => confirm(`Delete the empty folder ${f.name}?`) && act(api.deleteFolder(join(path, f.name))).then(load);
+  const deleteFolder = (f) => ask(f.racks ? `${f.name} still has ${f.racks} box${f.racks === 1 ? "" : "es"} in it. Move them out first, then delete the folder.` : `Delete the empty folder “${f.name}”?`, f.racks ? "OK" : "Delete")
+    .then((yes) => yes && !f.racks && act(api.deleteFolder(join(path, f.name))).then(load));
 
   const moveTo = (code, folder) => act(api.editBox(code, { place: folder })).then(load);
   const drop = (folder) => (e) => { e.preventDefault(); setOver(""); const c = e.dataTransfer.getData("text/box"); if (c) moveTo(c, folder); };
@@ -156,6 +159,7 @@ export default function BoxesTab({ open, setOpen, act }) {
         </table>
       )}
 
+      {askDialog}
       {ctx && (
         <ul className="menu ctx" style={{ position: "fixed", left: ctx.x, top: ctx.y }} onClick={(e) => e.stopPropagation()}>
           {menuItems.map(([l, f]) => <li key={l} onClick={() => { setCtx(null); f(); }}>{l}</li>)}
@@ -254,9 +258,11 @@ function StockPanel({ stock, act, onSaved }) {
   const [desc, setDesc] = useState(stock.description);
   const [attrs, setAttrs] = useState(stock.attributes);
   const dirty = name !== stock.name || desc !== stock.description || JSON.stringify(attrs) !== JSON.stringify(stock.attributes);
-  const remove = () => confirm(`Remove ${stock.label || stock.barcode} from the inventory?`) && act(api.deleteStock(stock.id)).then(onSaved);
+  const [ask, askDialog] = useAsk();
+  const remove = () => ask(`Remove ${stock.label || stock.barcode || stock.well} from the inventory?`, "Remove").then((yes) => yes && act(api.deleteStock(stock.id)).then(onSaved));
   return (
     <div>
+      {askDialog}
       <h3>{stock.well}</h3>
       {(stock.name || "") !== "" && <label>Name (old)<input value={name} onChange={(e) => setName(e.target.value)} /></label>}
       <label>Notes<textarea rows={3} value={desc} onChange={(e) => setDesc(e.target.value)} /></label>

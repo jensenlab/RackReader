@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../api";
 import { CloseIcon } from "./Icons";
+import { useAsk } from "./Ask";
 
 // Spreadsheet-style view of every stock: click a cell to edit, click a header to sort, type under a header to filter.
 // Column order is the lab's: Box, Position, Tube, Organism, Strain, Notes, Media, Date, then any other column an import brought.
@@ -69,10 +70,12 @@ export default function SheetTab({ act, onOpenBox }) {
     }
   };
   const add = () => act(api.addStock({ name: "" })).then((r) => r && load());
-  const remove = (s) => window.confirm(`Delete ${s.label || s.barcode || "this stock"}?`) && act(api.deleteStock(s.id)).then(load);
+  const [ask, askDialog] = useAsk();
+  const remove = (s) => ask(`Delete ${s.label || s.barcode || "this row"}?`, "Delete").then((yes) => yes && act(api.deleteStock(s.id)).then(load));
 
   return (
     <div>
+      {askDialog}
       <div className="bar">
         <label className="grow">Search everything: scan a tube barcode, or type a name, strain, media… (every word must match somewhere)
           <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="e.g. coli LB, or scan a tube" />
