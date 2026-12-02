@@ -47,6 +47,7 @@ function Calibration({ act }) {
   const take = (p) => act(p).then((r) => { if (r) { setC(r); setStamp(Date.now()); } });
   const p = c?.proposal;
   const saved = c?.saved;
+  const same = !!(p?.area && saved?.area && p.area.every((v, i) => Math.abs(v - saved.area[i]) < 0.005));
   const fmt = (a) => `${a[2]}″ × ${a[3]}″ at ${a[0]}″ across, ${a[1]}″ down`;
   return (
     <div className="side">
@@ -72,7 +73,11 @@ function Calibration({ act }) {
           </div>
           <p>Holder found{p.portrait ? " (standing upright)" : ""}{Math.abs(p.tilt_deg) >= 0.5 ? `, turned ${Math.abs(p.tilt_deg)}°` : ""}. Scan area: {fmt(p.area)} ({Math.round(p.fraction * 100)}% of the glass).</p>
           {p.warning && <p className="bad-text">{p.warning}</p>}
-          <div className="row"><button className="primary" onClick={() => take(api.calibrationSave(p.area))}>Use this area</button></div>
+          <div className="row">
+            {same
+              ? <span className="ok-text">✓ Saved. Every scan now covers this area.</span>
+              : <button className="primary" onClick={() => take(api.calibrationSave(p.area))}>Use this area</button>}
+          </div>
         </>
       )}
     </div>
