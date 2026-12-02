@@ -13,6 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import review
+from .calibration import CalibrationFile, DPI as CAL_DPI, analyze
 from .config import Settings
 from . import inventory
 from .catalog import Catalog, read_table
@@ -58,6 +59,9 @@ def create_app(settings: Settings | None = None, scanner=None) -> FastAPI:
     scanner = scanner or get_scanner(settings)
     scan_lock = threading.Lock()
     probe_lock, probed = threading.Lock(), [-1e9, None]
+    calib_file = CalibrationFile(settings.data_dir / "calibration.json")
+    cal = {"state": "idle", "proposal": None, "error": ""}      # the latest calibration scan, not yet accepted
+    cal_dir = settings.data_dir / "calibration"
     waking = [False]  # a scan is waiting for a sleeping scanner to answer
     app = FastAPI(title="RackReader")
     app.state.settings, app.state.store, app.state.scanner, app.state.catalog = settings, store, scanner, catalog
@@ -128,12 +132,12 @@ def create_app(settings: Settings | None = None, scanner=None) -> FastAPI:
         except ValueError as e:
             store.update(sid, state="failed", error=f"not merged: {e}")
 
-    def scan_waking(area, sid, dpi):
+    def scan_waking(area, sid, dpi, out_dir=None):
         """A scanner that went to sleep often does not show up until it has been asked a few times, so when none is found
         try again (each try waits for the device to appear) before giving up."""
         for attempt in range(settings.wake_attempts):
             try:
-                return scanner.scan(store.images, sid, dpi, area)
+                return scanner.scan(out_dir or store.images, sid, dpi, area)
             except ScannerError as e:
                 retry = e.kind in ("none", "busy") or "could not open" in str(e)  # just-finished or sleeping scanners often refuse a first request
                 if not retry or attempt == settings.wake_attempts - 1:
@@ -141,11 +145,18 @@ def create_app(settings: Settings | None = None, scanner=None) -> FastAPI:
                 waking[0] = True
                 time.sleep(settings.wake_pause)
 
+    def effective_area():
+        """What part of the glass to scan: the calibrated area if there is one, else RACKREADER_SCAN_AREA, else all of it."""
+        saved = calib_file.load()
+        if saved:
+            return tuple(saved["area"])
+        return tuple(float(v) for v in settings.scan_area.split(",")) if settings.scan_area else None
+
     def run_scan(sid, dpi):
         try:
             with scan_lock:
                 probed[0] = -1e9  # the scanner state changes with a scan
-                area = tuple(float(v) for v in settings.scan_area.split(",")) if settings.scan_area else None
+                area = effective_area()
                 try:
                     path = scan_waking(area, sid, dpi)
                 finally:
@@ -157,6 +168,83 @@ def create_app(settings: Settings | None = None, scanner=None) -> FastAPI:
             store.update(sid, state="failed", error=f"{type(e).__name__}: {e}")
             return
         process(sid, path, dpi)
+
+    # ---- calibration: where the holder sits on the glass
+    def analyze_image(path, dpi):
+        gray = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
+        if gray is None:
+            raise ValueError("not an image file")
+        cal["proposal"] = analyze(gray, dpi)
+        s = 700 / gray.shape[1]
+        cv2.imwrite(str(cal_dir / "preview.jpg"), cv2.resize(gray, None, fx=s, fy=s, interpolation=cv2.INTER_AREA))
+
+    def run_calibration():
+        try:
+            with scan_lock:
+                probed[0] = -1e9
+                try:
+                    path = scan_waking(None, "calibration", CAL_DPI, cal_dir)
+                finally:
+                    waking[0] = False
+            analyze_image(path, CAL_DPI)
+            cal.update(state="done", error="")
+        except ScannerError as e:
+            cal.update(state="failed", error=f"{e.kind}: {e.message}")
+        except Exception as e:
+            cal.update(state="failed", error=f"{type(e).__name__}: {e}")
+
+    def calibration_view():
+        return {"state": cal["state"], "error": cal["error"], "proposal": cal["proposal"], "saved": calib_file.load(),
+                "env_area": settings.scan_area or None, "image": (cal_dir / "preview.jpg").exists()}
+
+    @app.get("/api/calibration")
+    def calibration_get():
+        return calibration_view()
+
+    @app.get("/api/calibration/image")
+    def calibration_image():
+        f = cal_dir / "preview.jpg"
+        if not f.exists():
+            raise HTTPException(404, "no calibration scan yet")
+        return FileResponse(f, headers={"Cache-Control": "no-store"})
+
+    @app.post("/api/calibration/scan", status_code=202)
+    def calibration_scan(bg: BackgroundTasks):
+        if scan_lock.locked() or cal["state"] == "scanning":
+            raise HTTPException(409, "the scanner is busy")
+        cal_dir.mkdir(parents=True, exist_ok=True)
+        cal.update(state="scanning", error="", proposal=None)
+        bg.add_task(run_calibration)
+        return calibration_view()
+
+    @app.post("/api/calibration/upload")
+    async def calibration_upload(file: UploadFile, dpi: int = 100):
+        data = await file.read(MAX_UPLOAD + 1)
+        arr = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_GRAYSCALE) if len(data) <= MAX_UPLOAD else None
+        if arr is None:
+            raise HTTPException(400, "not an image file")
+        cal_dir.mkdir(parents=True, exist_ok=True)
+        cv2.imwrite(str(cal_dir / "upload.png"), arr)
+        analyze_image(cal_dir / "upload.png", max(dpi, 1))
+        cal.update(state="done", error="")
+        return calibration_view()
+
+    class CalArea(BaseModel):
+        area: list[float]
+
+    @app.put("/api/calibration")
+    def calibration_set(body: CalArea):
+        a = body.area
+        p = cal["proposal"] or {}
+        if len(a) != 4 or min(a[2], a[3]) <= 0 or min(a[0], a[1]) < 0:
+            raise HTTPException(400, "give the area as x, y, width, height in inches")
+        calib_file.save({"area": [round(v, 2) for v in a], "tilt_deg": p.get("tilt_deg"), "portrait": p.get("portrait"), "bed": p.get("bed"), "saved": now()})
+        return calibration_view()
+
+    @app.delete("/api/calibration")
+    def calibration_clear():
+        calib_file.clear()
+        return calibration_view()
 
     # ---- scanner and scans
     @app.get("/api/scanner")

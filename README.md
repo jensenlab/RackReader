@@ -30,6 +30,11 @@ Settings (environment variables): `RACKREADER_DATA` (default `~/RackReaderData`)
 scan only the holder), `RACKREADER_HOST`/`RACKREADER_PORT`, `RACKREADER_ORIGINS` (allowed web origins),
 `CHESSINV_URL` (read-only barcode lookup). `RACKREADER_SCANNER=mock` replays `testImages/`.
 
+The rack is found wherever it sits on the glass, crooked by up to about 30° or turned a quarter either way, so nothing needs
+setting up. To scan only the part of the glass around the holder (faster, smaller images), open Settings, put the holder on the
+scanner and press **Calibrate**; it scans the whole glass once, shows the area it found, and saves it when you accept.
+Calibrate again if the holder is moved. A saved calibration overrides `RACKREADER_SCAN_AREA`.
+
 ## The inventory (standalone)
 
 No other system is needed. It is built around **box spreadsheets**: one sheet per real 96-position box listing what is in each

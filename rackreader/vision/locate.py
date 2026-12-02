@@ -30,8 +30,8 @@ class Lattice:
                 self.origin[1] + i * self.pitch * s + j * self.pitch * c)
 
 
-def find_rack_window(gray: np.ndarray, dpi: float):
-    """Bounding box (x0, y0, x1, y1) of the opening in the dark holder, or None."""
+def _hole(gray: np.ndarray, dpi: float):
+    """(contour of the opening in the dark holder, scale of the downsized image) or None."""
     f = 75.0 / dpi
     small = cv2.GaussianBlur(cv2.resize(gray, None, fx=f, fy=f, interpolation=cv2.INTER_AREA), (5, 5), 0)
     dark = (small < HOLDER_DARK).astype(np.uint8)
@@ -43,10 +43,35 @@ def find_rack_window(gray: np.ndarray, dpi: float):
     holes = [c for c, h in zip(cnts, hier[0]) if h[3] >= 0]
     if not holes:
         return None
-    x, y, w, h = cv2.boundingRect(max(holes, key=cv2.contourArea))
+    return max(holes, key=cv2.contourArea), f
+
+
+def find_rack_window(gray: np.ndarray, dpi: float):
+    """Bounding box (x0, y0, x1, y1) of the opening in the dark holder, or None."""
+    found = _hole(gray, dpi)
+    if found is None:
+        return None
+    hole, f = found
+    x, y, w, h = cv2.boundingRect(hole)
     pad = 0.25 * 9.0 * dpi / 25.4 * f  # a quarter well pitch, in downscaled pixels
     x0, y0 = max(int((x - pad) / f), 0), max(int((y - pad) / f), 0)
     return x0, y0, min(int((x + w + pad) / f), gray.shape[1]), min(int((y + h + pad) / f), gray.shape[0])
+
+
+def holder_geometry(gray: np.ndarray, dpi: float):
+    """Where the holder's opening is and how it sits: {"center": (x, y), "size": (long, short), "tilt_deg", "portrait"} in
+    pixels of ``gray``, or None. ``tilt_deg`` is how far the opening is turned from square to the image, within +-45."""
+    found = _hole(gray, dpi)
+    if found is None:
+        return None
+    hole, f = found
+    (cx, cy), (w, h), a = cv2.minAreaRect(hole)
+    portrait = bool(w < h)
+    if portrait:                   # make the first side the one that runs roughly along x
+        w, h, a = h, w, a + 90
+    tilt = ((a + 45) % 90) - 45 if min(w, h) > 0 else 0.0
+    x, y, bw, bh = cv2.boundingRect(hole)
+    return {"bounds": (x / f, y / f, (x + bw) / f, (y + bh) / f), "center": (cx / f, cy / f), "size": (max(w, h) / f, min(w, h) / f), "tilt_deg": float(tilt), "portrait": portrait}
 
 
 def texture_map(gray: np.ndarray, sigma: float = 14.0) -> np.ndarray:
@@ -66,7 +91,7 @@ def _score(tex, ii, jj, origins, pitch, angle):
     return np.where(ok, tex[np.clip(Y, 0, H - 1), np.clip(X, 0, W - 1)], 0).mean(1)
 
 
-def fit_lattice(gray: np.ndarray, dpi: float, spec: LabwareSpec, window=None, pitch_tol: float = 0.06):
+def fit_lattice(gray: np.ndarray, dpi: float, spec: LabwareSpec, window=None, pitch_tol: float = 0.06, angle0: float = 0.0):
     """Fit the n_letters x n_numbers lattice. Returns a Lattice in full-resolution coordinates."""
     if window is None:
         window = (0, 0, gray.shape[1], gray.shape[0])
@@ -91,11 +116,16 @@ def fit_lattice(gray: np.ndarray, dpi: float, spec: LabwareSpec, window=None, pi
                     best = (float(v[m]), S[m].copy(), float(p), float(a))
         return best
 
-    xmax = max(W - (nc - 1) * p0 * (1 - pitch_tol), 1)
-    ymax = max(H - (nr - 1) * p0 * (1 - pitch_tol), 1)
+    # where node (0, 0) may sit so the whole lattice stays inside the window, for a lattice turned by angle0
+    c0, s0 = np.cos(np.deg2rad(angle0)), np.sin(np.deg2rad(angle0))
+    ex = [0, (nc - 1) * p0 * c0, -(nr - 1) * p0 * s0, (nc - 1) * p0 * c0 - (nr - 1) * p0 * s0]
+    ey = [0, (nc - 1) * p0 * s0, (nr - 1) * p0 * c0, (nc - 1) * p0 * s0 + (nr - 1) * p0 * c0]
+    tol = 1 - pitch_tol if abs(angle0) < 1e-6 else 1.0
+    xlo, xhi = -min(ex) * (1 if angle0 else 0), W - max(ex) * tol
+    ylo, yhi = -min(ey) * (1 if angle0 else 0), H - max(ey) * tol
     sc, o, p, a = search(np.arange(p0 * (1 - pitch_tol), p0 * (1 + pitch_tol) + 0.1, 1.0),
-                         np.deg2rad(np.arange(-1.0, 1.01, 0.5)),
-                         np.arange(0, xmax, 3), np.arange(0, ymax, 3))
+                         np.deg2rad(angle0 + np.arange(-1.0, 1.01, 0.5)),
+                         np.arange(max(xlo, 0), max(xhi, xlo + 1), 3), np.arange(max(ylo, 0), max(yhi, ylo + 1), 3))
     sc, o, p, a = search(np.arange(p - 1, p + 1.01, 0.25), np.deg2rad(np.arange(np.rad2deg(a) - 0.5, np.rad2deg(a) + 0.51, 0.125)),
                          np.arange(o[0] - 3, o[0] + 3.1, 1), np.arange(o[1] - 3, o[1] + 3.1, 1))
     quality = sc / max(float(tex.mean()), 1e-6)

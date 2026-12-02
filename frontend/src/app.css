@@ -191,3 +191,7 @@ button, .btn, input, select, textarea { font-size:13px; line-height:20px; } .chi
 .ringkey .dot.ok { border-color:#4caf78; } .ringkey .dot.warn { border-color:#f2b600; } .ringkey .dot.bad { border-color:#ff5a5a; }
 .ringkey .dot.empty { border:2px dashed #8a93a5; }
 button.danger { border-color:#ff5a5a; color:#ff8a8a; }
+
+.calpic { position:relative; max-width:360px; border:1px solid var(--line); line-height:0; }
+.calpic img { width:100%; display:block; } .calpic svg { position:absolute; inset:0; width:100%; height:100%; }
+.calpic rect { fill:rgba(40,160,90,.18); stroke:#1f9d55; stroke-width:.06; vector-effect:non-scaling-stroke; stroke-width:2px; }

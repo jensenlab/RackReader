@@ -10,7 +10,7 @@ from pylibdmtx.pylibdmtx import decode as dmtx_decode
 
 from ..labware import LabwareSpec, RACK_96, name_well
 from .decode import decode_well, rescue_well
-from .locate import Lattice, find_rack_window, fit_lattice
+from .locate import Lattice, find_rack_window, fit_lattice, holder_geometry
 
 # status values
 OK, SUSPECT, UNREADABLE, EMPTY = "ok", "suspect", "unreadable", "empty"
@@ -160,7 +160,12 @@ def read_rack(gray: np.ndarray, dpi: float, spec: LabwareSpec = RACK_96, workers
     if window is None:
         warnings.append("holder window not found; searched the whole image")
         window = (0, 0, work.shape[1], work.shape[0])
-    lat = fit_lattice(work, 300, spec, window)
+    tilt = 0.0
+    if window is not None:
+        geo = holder_geometry(work, 300)
+        if geo and 0.75 < abs(geo["tilt_deg"]) <= 30:
+            tilt = geo["tilt_deg"]    # the holder sits crooked on the glass: look for the wells along its angle
+    lat = fit_lattice(work, 300, spec, window, angle0=tilt)
     if lat.quality < 1.5:
         warnings.append(f"well lattice fit is weak (quality {lat.quality:.2f}); is a rack on the scanner?")
     pitch = lat.pitch

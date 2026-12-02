@@ -107,3 +107,25 @@ def test_any_way_up_reads_the_same_and_the_picture_is_upright():
     for v in views:  # same size, and the same picture as the upright one within resampling noise
         assert v.shape == cv2.cvtColor(r, cv2.COLOR_BGR2GRAY).shape
         assert np.abs(v.astype(float) - cv2.cvtColor(r, cv2.COLOR_BGR2GRAY)).mean() < 12
+
+
+def _on_glass(g, ang, pad=300):
+    """The rack image laid on a larger glass, turned by ``ang`` degrees."""
+    big = cv2.copyMakeBorder(g, pad, pad, pad, pad, cv2.BORDER_CONSTANT, value=int(np.median(g)))
+    M = cv2.getRotationMatrix2D((big.shape[1] / 2, big.shape[0] / 2), ang, 1.0)
+    return cv2.warpAffine(big, M, (big.shape[1], big.shape[0]), flags=cv2.INTER_CUBIC, borderValue=int(np.median(g)))
+
+
+@pytest.mark.parametrize("ang", [-8, 6, 15])
+def test_crooked_holder_is_read(thermo, ang):
+    """A holder that sits a few degrees off square on the glass reads as well as a straight one."""
+    scan = read_rack(_on_glass(gray("thermo_rack_300dpi.png"), ang), 300)
+    a, b = codes(thermo), codes(scan)
+    assert len(b) >= 93 and all(a[k] == b[k] for k in set(a) & set(b))
+
+
+@pytest.mark.parametrize("k", [1, 3])
+def test_holder_turned_a_quarter_either_way_is_read(thermo, k):
+    scan = read_rack(np.ascontiguousarray(np.rot90(gray("thermo_rack_300dpi.png"), k)), 300)
+    a, b = codes(thermo), codes(scan)
+    assert len(b) >= 93 and all(a[w] == b[w] for w in set(a) & set(b))
