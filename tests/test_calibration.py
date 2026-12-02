@@ -79,3 +79,14 @@ def test_calibration_is_stored_and_used_by_later_scans(tmp_path):
     assert rec.areas and tuple(rec.areas[-1]) == tuple(area)
     assert c.delete("/api/calibration").json()["saved"] is None
     assert c.put("/api/calibration", json={"area": [1, 1, 0, 3]}).status_code == 400
+
+
+def test_dim_cover_around_the_holder_is_not_mistaken_for_it():
+    """A dark sheet over the rest of the glass (about gray 40) sits near the holder's own level; the frame is darker still."""
+    g = np.full((1170, 850), 40, np.uint8)
+    g[600:1100, 120:850] = 18                    # the holder's frame, running off the right edge of the glass
+    g[650:1000, 215:630] = 3                     # and its empty opening
+    r = analyze(g, 100)
+    assert r["found"] and not r.get("warning")
+    x, y, w, h = r["area"]
+    assert 0.6 < x < 0.8 and 5.4 < y < 5.6 and abs(x + w - 8.5) < 0.01 and r["portrait"] is False

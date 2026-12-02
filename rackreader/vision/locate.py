@@ -30,11 +30,14 @@ class Lattice:
                 self.origin[1] + i * self.pitch * s + j * self.pitch * c)
 
 
-def _holder_mask(gray: np.ndarray, dpi: float):
+def _holder_mask(gray: np.ndarray, dpi: float, adaptive: bool = False):
     """(mask of the biggest dark shape, i.e. the holder, scale of the downsized image) or None."""
     f = 75.0 / dpi
     small = cv2.GaussianBlur(cv2.resize(gray, None, fx=f, fy=f, interpolation=cv2.INTER_AREA), (5, 5), 0)
-    dark = (small < HOLDER_DARK).astype(np.uint8)
+    limit = HOLDER_DARK
+    if adaptive:    # a dim cover over the rest of the glass sits near the fixed limit: split holder from background by Otsu instead
+        limit = min(HOLDER_DARK, cv2.threshold(small.astype(np.uint8), 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)[0])
+    dark = (small < limit).astype(np.uint8)
     n, lab, st, _ = cv2.connectedComponentsWithStats(dark)
     if n < 2:
         return None
@@ -71,7 +74,7 @@ def holder_geometry(gray: np.ndarray, dpi: float, outer: bool = False):
     """Where the holder's opening is and how it sits: {"center": (x, y), "size": (long, short), "tilt_deg", "portrait"} in
     pixels of ``gray``, or None. ``tilt_deg`` is how far the opening is turned from square to the image, within +-45."""
     if outer:                      # the whole dark frame, whether or not a rack sits in it (it shows no opening when empty)
-        m = _holder_mask(gray, dpi)
+        m = _holder_mask(gray, dpi, adaptive=True)
         if m is None:
             return None
         mask, f = m
@@ -83,12 +86,11 @@ def holder_geometry(gray: np.ndarray, dpi: float, outer: bool = False):
             return None
         hole, f = found
     (cx, cy), (w, h), a = cv2.minAreaRect(hole)
-    portrait = bool(w < h)
-    if portrait:                   # make the first side the one that runs roughly along x
+    if w < h:                   # make the first side the one that runs roughly along x
         w, h, a = h, w, a + 90
     tilt = ((a + 45) % 90) - 45 if min(w, h) > 0 else 0.0
     x, y, bw, bh = cv2.boundingRect(hole)
-    return {"bounds": (x / f, y / f, (x + bw) / f, (y + bh) / f), "center": (cx / f, cy / f), "size": (max(w, h) / f, min(w, h) / f), "tilt_deg": float(tilt), "portrait": portrait}
+    return {"bounds": (x / f, y / f, (x + bw) / f, (y + bh) / f), "center": (cx / f, cy / f), "size": (max(w, h) / f, min(w, h) / f), "tilt_deg": float(tilt), "portrait": bw < bh}
 
 
 def texture_map(gray: np.ndarray, sigma: float = 14.0) -> np.ndarray:
