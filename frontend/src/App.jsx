@@ -1,3 +1,4 @@
+import ScannerPill from "./components/ScannerPill";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import SavedRacks from "./components/SavedRacks";
@@ -31,7 +32,7 @@ export default function App() {
   // poll the scanner and any scan that is still working
   useEffect(() => {
     const tick = () => {
-      api.scanner().then(setScanner).catch(() => setScanner({ ready: false, kind: "offline", detail: "The RackReader service is not running on this computer. Run the installer once (see the README); after that it starts by itself when you log in." }));
+      api.scanner().then(setScanner).catch(() => setScanner({ ready: false, kind: "offline", detail: "Run the installer once (see the README); after that the service starts by itself when you log in." }));
       if (current && (BUSY.has(current.state) || current.rescans?.some((r) => BUSY.has(r.state)))) open(current.id).then(refreshList);
     };
     tick();
@@ -52,9 +53,7 @@ export default function App() {
     <div className="app">
       <header>
         <h1>RackReader</h1>
-        <span className={`pill ${scanner?.ready ? "good" : "bad"}`} title={scanner?.detail}>
-          {scanner ? (scanner.ready ? `Scanner ready: ${scanner.name}` : `Scanner: ${scanner.kind}`) : "Checking scanner…"}
-        </span>
+        <ScannerPill scanner={scanner} processing={current?.state === "processing"} onRecheck={() => api.scanner().then(setScanner).catch(() => {})} />
         <span className="grow" />
         <label>DPI
           <select value={dpi} onChange={(e) => setDpi(+e.target.value)}>
@@ -65,7 +64,6 @@ export default function App() {
         <button disabled={busy} onClick={() => fileRef.current.click()}>Open image…</button>
         <input ref={fileRef} type="file" accept="image/*" hidden onChange={upload} />
       </header>
-      {scanner && !scanner.ready && scanner.detail && <div className="notice">{scanner.detail}</div>}
       {error && <div className="notice err" onClick={() => setError("")}>{error}</div>}
       <nav className="tabs">
         {[["boxes", "Boxes"], ["table", "Table"], ["racks", "Saved racks"], ["settings", "Settings"]].map(([k, l]) => (

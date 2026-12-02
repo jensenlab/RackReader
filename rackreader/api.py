@@ -58,6 +58,7 @@ def create_app(settings: Settings | None = None, scanner=None) -> FastAPI:
     scanner = scanner or get_scanner(settings)
     scan_lock = threading.Lock()
     probe_lock, probed = threading.Lock(), [-1e9, None]
+    waking = [False]  # a scan is waiting for a sleeping scanner to answer
     app = FastAPI(title="RackReader")
     app.state.settings, app.state.store, app.state.scanner, app.state.catalog = settings, store, scanner, catalog
 
@@ -137,6 +138,7 @@ def create_app(settings: Settings | None = None, scanner=None) -> FastAPI:
                 retry = e.kind in ("none", "busy") or "could not open" in str(e)  # just-finished or sleeping scanners often refuse a first request
                 if not retry or attempt == settings.wake_attempts - 1:
                     raise
+                waking[0] = True
                 time.sleep(settings.wake_pause)
 
     def run_scan(sid, dpi):
@@ -144,7 +146,10 @@ def create_app(settings: Settings | None = None, scanner=None) -> FastAPI:
             with scan_lock:
                 probed[0] = -1e9  # the scanner state changes with a scan
                 area = tuple(float(v) for v in settings.scan_area.split(",")) if settings.scan_area else None
-                path = scan_waking(area, sid, dpi)
+                try:
+                    path = scan_waking(area, sid, dpi)
+                finally:
+                    waking[0] = False
         except ScannerError as e:
             store.update(sid, state="failed", error=f"{e.kind}: {e.message}")
             return
@@ -157,7 +162,7 @@ def create_app(settings: Settings | None = None, scanner=None) -> FastAPI:
     @app.get("/api/scanner")
     def scanner_status():
         if scan_lock.locked():
-            return {"ready": False, "kind": "scanning", "name": "", "detail": "a scan is in progress"}
+            return {"ready": False, "kind": "waking" if waking[0] else "scanning", "name": "", "detail": ""}
         with probe_lock:  # one probe at a time; callers arriving meanwhile reuse its answer
             if time.monotonic() - probed[0] > 5:
                 probed[1] = scanner.status()
