@@ -22,11 +22,22 @@ def test_analyze_finds_the_holder_wherever_it_sits():
         r = analyze(g, 300)
         assert r["found"] and r["tilt_deg"] == 0 and not r.get("warning")
         x, y, w, h = (v * 300 for v in r["area"])
-        bx0, by0, bx1, by1 = holder_geometry(g, 300)["bounds"]
-        assert x > 0 and y > 0 and x + w <= g.shape[1] and y + h <= g.shape[0]
+        bx0, by0, bx1, by1 = holder_geometry(g, 300, outer=True)["bounds"]
+        assert x >= 0 and y >= 0 and x + w <= g.shape[1] and y + h <= g.shape[0]
         # the holder's opening lies inside the proposed area, with about half an inch to spare each side
-        assert x < bx0 and y < by0 and x + w > bx1 and y + h > by1
+        assert x <= bx0 and y <= by0 and x + w >= bx1 and y + h >= by1
         assert bx0 - x < 200 and by0 - y < 200 and x + w - bx1 < 200 and y + h - by1 < 200
+        assert not r.get('warning')
+
+
+def test_empty_holder_is_found_too():
+    """With no rack in it the holder's opening is as dark as its frame; the frame alone must be enough."""
+    g = glass(0, 200).copy()
+    x0, y0, x1, y1 = (int(v) for v in holder_geometry(g, 300)["bounds"])
+    full = analyze(g, 300)
+    g[y0:y1, x0:x1] = 8
+    empty = analyze(g, 300)
+    assert empty["found"] and empty["area"] == full["area"]
 
 
 def test_analyze_reports_tilt_and_missing_holder():

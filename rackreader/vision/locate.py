@@ -30,8 +30,8 @@ class Lattice:
                 self.origin[1] + i * self.pitch * s + j * self.pitch * c)
 
 
-def _hole(gray: np.ndarray, dpi: float):
-    """(contour of the opening in the dark holder, scale of the downsized image) or None."""
+def _holder_mask(gray: np.ndarray, dpi: float):
+    """(mask of the biggest dark shape, i.e. the holder, scale of the downsized image) or None."""
     f = 75.0 / dpi
     small = cv2.GaussianBlur(cv2.resize(gray, None, fx=f, fy=f, interpolation=cv2.INTER_AREA), (5, 5), 0)
     dark = (small < HOLDER_DARK).astype(np.uint8)
@@ -39,7 +39,16 @@ def _hole(gray: np.ndarray, dpi: float):
     if n < 2:
         return None
     i = 1 + int(np.argmax(st[1:, cv2.CC_STAT_AREA]))
-    cnts, hier = cv2.findContours((lab == i).astype(np.uint8), cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
+    return (lab == i).astype(np.uint8), f
+
+
+def _hole(gray: np.ndarray, dpi: float):
+    """(contour of the opening in the dark holder, scale of the downsized image) or None."""
+    found = _holder_mask(gray, dpi)
+    if found is None:
+        return None
+    mask, f = found
+    cnts, hier = cv2.findContours(mask, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
     holes = [c for c, h in zip(cnts, hier[0]) if h[3] >= 0]
     if not holes:
         return None
@@ -58,13 +67,21 @@ def find_rack_window(gray: np.ndarray, dpi: float):
     return x0, y0, min(int((x + w + pad) / f), gray.shape[1]), min(int((y + h + pad) / f), gray.shape[0])
 
 
-def holder_geometry(gray: np.ndarray, dpi: float):
+def holder_geometry(gray: np.ndarray, dpi: float, outer: bool = False):
     """Where the holder's opening is and how it sits: {"center": (x, y), "size": (long, short), "tilt_deg", "portrait"} in
     pixels of ``gray``, or None. ``tilt_deg`` is how far the opening is turned from square to the image, within +-45."""
-    found = _hole(gray, dpi)
-    if found is None:
-        return None
-    hole, f = found
+    if outer:                      # the whole dark frame, whether or not a rack sits in it (it shows no opening when empty)
+        m = _holder_mask(gray, dpi)
+        if m is None:
+            return None
+        mask, f = m
+        cnts, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        hole = max(cnts, key=cv2.contourArea)
+    else:
+        found = _hole(gray, dpi)
+        if found is None:
+            return None
+        hole, f = found
     (cx, cy), (w, h), a = cv2.minAreaRect(hole)
     portrait = bool(w < h)
     if portrait:                   # make the first side the one that runs roughly along x
