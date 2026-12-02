@@ -26,7 +26,7 @@ Development: `python -m rackreader` (needs `DYLD_LIBRARY_PATH=/opt/homebrew/lib`
 `cd frontend && npm run dev`. The Pages site only works for browsers on the computer running the service.
 
 Settings (environment variables): `RACKREADER_DATA` (default `~/RackReaderData`), `RACKREADER_SCANNER`
-(`auto|macos|windows|mock`), `RACKREADER_DPI` (300), `RACKREADER_SCAN_AREA` (`x,y,w,h` in inches, to
+(`auto|macos|windows|mock`), `RACKREADER_DPI` (600), `RACKREADER_SCAN_AREA` (`x,y,w,h` in inches, to
 scan only the holder), `RACKREADER_HOST`/`RACKREADER_PORT`, `RACKREADER_ORIGINS` (allowed web origins),
 `CHESSINV_URL` (read-only barcode lookup). `RACKREADER_SCANNER=mock` replays `testImages/`.
 
@@ -88,7 +88,8 @@ If something does not work, in order:
 - `rackreader/vision/`: finds the dark holder, fits the 8x12 well lattice, decodes each well with a
   cascade of image variants, validates codes against the tube formats (`\d{10}` Thermo, `AL\d{8}` Altemis),
   reads the rack's box code (it sits in the H12 corner) to decide orientation (A1 top-left, or loaded 180°). Scans are normalized to
-  300 dpi, which decodes best. Wells are `ok`, `suspect`, `unreadable` or `empty`.
+  300 dpi for locating and decoding; dot-peened codes that fail are re-read from the scan at its full resolution, so
+  scanning at 600 dpi (the default) is recommended. Wells are `ok`, `suspect`, `unreadable` or `empty`.
 - `rackreader/scanner/`: macOS via a Swift ImageCaptureCore helper (compiled on first use); Windows (WIA) via a PowerShell helper (written, untested on real hardware).
 - `rackreader/review.py`: corrections are stored against lattice positions, so changing the orientation
   renames wells correctly. A rack can only be confirmed when every well is resolved, the box code and

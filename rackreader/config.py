@@ -14,7 +14,7 @@ class Settings:
     data_dir: Path = field(default_factory=lambda: Path(_env("RACKREADER_DATA", Path.home() / "RackReaderData")).expanduser().resolve())
     scanner: str = field(default_factory=lambda: _env("RACKREADER_SCANNER", "auto"))  # auto | macos | windows | mock
     mock_images: str = field(default_factory=lambda: _env("RACKREADER_MOCK_IMAGES", "testImages"))
-    scan_dpi: int = field(default_factory=lambda: int(_env("RACKREADER_DPI", "300")))
+    scan_dpi: int = field(default_factory=lambda: int(_env("RACKREADER_DPI", "600")))
     # inches x,y,w,h of the rack holder on the glass; empty scans the whole bed
     scan_area: str = field(default_factory=lambda: _env("RACKREADER_SCAN_AREA", ""))
     # a sleeping scanner may need to be asked more than once: tries per scan, and seconds between them

@@ -14,7 +14,7 @@ export default function App() {
   const [listKey, setListKey] = useState(0); // bump to make the Saved racks list reload
   const refreshList = useCallback(() => setListKey((k) => k + 1), []);
   const [current, setCurrent] = useState(null);
-  const [dpi, setDpi] = useState(300);
+  const [dpi, setDpi] = useState(600);
   const [error, setError] = useState("");
   const [tab, setTab] = useState("boxes");
   const [box, setBox] = useState(null);

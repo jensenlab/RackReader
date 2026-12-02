@@ -62,7 +62,7 @@ class Recorder(Scanner):
 
 def test_calibration_is_stored_and_used_by_later_scans(tmp_path):
     rec = Recorder(glass(0, 200))
-    app = create_app(Settings(data_dir=tmp_path, scanner="mock", mock_images="testImages", frontend_dir=tmp_path / "none"), scanner=rec)
+    app = create_app(Settings(data_dir=tmp_path, scanner="mock", mock_images="testImages", scan_dpi=300, frontend_dir=tmp_path / "none"), scanner=rec)
     c = TestClient(app)
     ok, png = cv2.imencode(".png", glass(0, 200))
     r = c.post("/api/calibration/upload?dpi=300", files={"file": ("g.png", png.tobytes(), "image/png")}).json()

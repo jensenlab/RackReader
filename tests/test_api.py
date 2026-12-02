@@ -8,7 +8,7 @@ from rackreader.config import Settings
 @pytest.fixture(scope="module")
 def client(tmp_path_factory):
     d = tmp_path_factory.mktemp("data")
-    s = Settings(data_dir=d, scanner="mock", mock_images="testImages", frontend_dir=d / "none")
+    s = Settings(data_dir=d, scanner="mock", mock_images="testImages", scan_dpi=300, frontend_dir=d / "none")
     return TestClient(create_app(s))
 
 
@@ -164,7 +164,7 @@ def test_scan_retries_when_a_sleeping_scanner_is_not_found(tmp_path):
                 raise ScannerError("none", "no scanner found")
             return super().scan(out_dir, name, dpi, area)
 
-    s = Settings(data_dir=tmp_path, scanner="mock", mock_images="testImages", frontend_dir=tmp_path / "none", wake_attempts=3, wake_pause=0)
+    s = Settings(data_dir=tmp_path, scanner="mock", mock_images="testImages", scan_dpi=300, frontend_dir=tmp_path / "none", wake_attempts=3, wake_pause=0)
     c = TestClient(create_app(s, Sleepy("testImages")))
     sid = c.post("/api/scans").json()["id"]
     for _ in range(100):
@@ -176,7 +176,7 @@ def test_scan_retries_when_a_sleeping_scanner_is_not_found(tmp_path):
 
 
 def test_reject_a_scan_and_keep_it_in_the_log(tmp_path):
-    c = TestClient(create_app(Settings(data_dir=tmp_path, scanner="mock", mock_images="testImages", frontend_dir=tmp_path / "none")))
+    c = TestClient(create_app(Settings(data_dir=tmp_path, scanner="mock", mock_images="testImages", scan_dpi=300, frontend_dir=tmp_path / "none")))
     sid = c.post("/api/scans").json()["id"]
     assert c.get(f"/api/scans/{sid}").json()["state"] == "review"
     r = c.post(f"/api/scans/{sid}/reject", json={"reason": "glare over row C", "user": "ben"})
@@ -196,7 +196,7 @@ def test_reject_a_scan_and_keep_it_in_the_log(tmp_path):
 
 def test_rescan_fills_the_gaps_of_the_original(tmp_path):
     from pathlib import Path
-    app = create_app(Settings(data_dir=tmp_path, scanner="mock", mock_images="testImages", frontend_dir=tmp_path / "none"))
+    app = create_app(Settings(data_dir=tmp_path, scanner="mock", mock_images="testImages", scan_dpi=300, frontend_dir=tmp_path / "none"))
     c, store = TestClient(app), app.state.store
     img = Path("testImages/Image0005.png").read_bytes()
     sid = c.post("/api/scans/upload?dpi=300", files={"file": ("a.png", img, "image/png")}).json()["id"]
