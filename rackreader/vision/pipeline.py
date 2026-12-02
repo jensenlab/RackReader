@@ -9,7 +9,8 @@ import numpy as np
 from pylibdmtx.pylibdmtx import decode as dmtx_decode
 
 from ..labware import LabwareSpec, RACK_96, name_well
-from .decode import decode_well, rescue_well
+from .decode import Decoded, decode_well, rescue_well
+from .grid import grid_decode
 from .locate import Lattice, find_rack_window, fit_lattice, holder_geometry
 
 # status values
@@ -82,7 +83,11 @@ def _read_well(args):
 
 
 def _rescue(args):
-    crop, pitch, patterns = args
+    crop, pitch, patterns, native, s = args
+    # a dot-peened code is best read from the scan at its own resolution (a 600 dpi scan is shrunk to 300 for the rest)
+    g = grid_decode(native, s, patterns)
+    if g:
+        return Decoded(g[0], f"grid{'' if not g[2] else '_flip%d' % g[2]}", 0, True, g[1])
     return rescue_well(crop, pitch, patterns)
 
 
@@ -182,6 +187,13 @@ def read_rack(gray: np.ndarray, dpi: float, spec: LabwareSpec = RACK_96, workers
     nodes = [(i, j, *lat.node(i, j)) for j in range(lat.n_rows) for i in range(lat.n_cols)]
     patterns = tuple((t, re.compile(p)) for t, p in spec.code_patterns)
     jobs = [(_crop(work, x, y, h), pitch, patterns) for _, _, x, y in nodes]
+    k = dpi / 300.0
+    nat = gray if not turn else np.ascontiguousarray(np.rot90(gray, -turn))
+
+    def native_crop(n):
+        _, _, x, y = nodes[n]
+        x, y, hh = int(round(x * k)), int(round(y * k)), int(round(h * k))
+        return nat[max(y - hh, 0):y + hh, max(x - hh, 0):x + hh], k
     workers = workers or min(8, os.cpu_count() or 1)
     ex = ProcessPoolExecutor(workers) if workers > 1 else None
     pmap = (lambda fn, js: list(ex.map(fn, js, chunksize=4))) if ex else (lambda fn, js: [fn(j) for j in js])
@@ -191,7 +203,7 @@ def read_rack(gray: np.ndarray, dpi: float, spec: LabwareSpec = RACK_96, workers
         floor = EMPTY_TEXTURE_FRACTION * float(np.median(textures)) if textures else 0.0
         # a well with something in it that no ordinary variant read gets the slower rescue sweep
         hard = [n for n, (d, t) in enumerate(res) if not (d and d.valid) and t >= floor]
-        for n, d in zip(hard, pmap(_rescue, [jobs[n] for n in hard])):
+        for n, d in zip(hard, pmap(_rescue, [(*jobs[n], *native_crop(n)) for n in hard])):
             if d:
                 res[n] = (d, res[n][1])
     finally:

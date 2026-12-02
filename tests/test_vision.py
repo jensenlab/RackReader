@@ -46,7 +46,7 @@ def test_thermo_structure(thermo):
     assert thermo.orientation == "rotated_180"  # this image has the box code at the top-left, i.e. the H12 corner
     assert thermo.lattice["quality"] > 2
     assert thermo.counts().get("ok", 0) == 96  # includes B11 (G2 when the rack is read the other way up), a dot-peened code read only by the rescue pass
-    assert {w.well: w.variant for w in thermo.wells}["B11"].startswith("rescue")
+    assert {w.well: w.variant for w in thermo.wells}["B11"].startswith(("rescue", "grid"))
     assert thermo.counts().get("suspect", 0) == 0  # a read that fails the code pattern is never silently ok
     assert all(len(c) == 10 and c.isdigit() for c in codes(thermo).values())
     assert not any("duplicate" in w.flags for w in thermo.wells)
