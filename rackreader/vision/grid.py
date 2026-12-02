@@ -59,6 +59,11 @@ def find_cloud(crop: np.ndarray, s: float):
     ang = np.arctan2(v[:, 1], v[:, 0]) * 4
     theta = np.arctan2(np.sin(ang).mean(), np.cos(ang).mean()) / 4
     c = near.mean(0)
+    for _ in range(4):      # glare and the rim add stray points that drag the centroid; re-centre on the dots near it
+        inside = near[np.hypot(near[:, 0] - c[0], near[:, 1] - c[1]) < 45.0 * s]
+        if len(inside) < 20:
+            break
+        c = inside.mean(0)
     return float(c[0]), float(c[1]), float(theta), float(np.median(d)), len(near)
 
 
@@ -97,7 +102,7 @@ def sample_grid(crop: np.ndarray, s: float, n: int = 12):
     img = cv2.GaussianBlur(img, (0, 0), max(pitch * 0.28, 0.6))
     deg = np.pi / 180
     coarse = _search(img, cx, cy, pitch, theta, n, np.arange(-4, 4.1, 2.0) * deg,
-                     pitch * np.arange(0.8, 1.26, 0.05), np.arange(-2.0, 2.01, 0.5), keep=8)
+                     pitch * np.arange(0.8, 1.26, 0.05), np.arange(-3.0, 3.01, 0.5), keep=8)
     best = None
     for sc, (dth, p, ox, oy), r in coarse:     # the coarse winner is not always the true lattice, so refine several
         fine = _search(img, cx + ox * p, cy + oy * p, p, theta + dth, n, np.arange(-1.5, 1.51, 0.5) * deg,
