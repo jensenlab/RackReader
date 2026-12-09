@@ -20,7 +20,7 @@ the service on the same computer at `http://127.0.0.1:8000`, which holds the sca
 (`~/RackReaderData`). Use Chrome, Edge or Firefox: Safari blocks an https page from reaching localhost
 (use `http://127.0.0.1:8000` there; the service also serves the app itself once `frontend` is built).
 Chrome may ask once to allow the site to connect to devices on your network: allow it.
-Remove with `./install/uninstall-macos.sh`. On Windows see below. Close the Image Capture app: it holds the scanner.
+Remove with `./install/uninstall-macos.sh`. On Windows see [INSTALL-WINDOWS.md](INSTALL-WINDOWS.md). Close the Image Capture app: it holds the scanner.
 
 Development: `python -m rackreader` (needs `DYLD_LIBRARY_PATH=/opt/homebrew/lib` on macOS), and
 `cd frontend && npm run dev`. The Pages site only works for browsers on the computer running the service.
@@ -62,6 +62,8 @@ moved into the rack's container there (`POST /api/locations/ID/move`), and **Mov
 there under their barcodes; this tool creates nothing in CHESSInventory and models nothing of it. Untested against a real server.
 
 ## Windows
+
+**Step-by-step install guide: [INSTALL-WINDOWS.md](INSTALL-WINDOWS.md).**
 
 `install\install-windows.ps1` (PowerShell; Python 3.10+ from python.org with "Add to PATH") sets up a virtual environment,
 installs the dependencies, checks that the barcode library loads, registers a logon task and waits until the service answers.
