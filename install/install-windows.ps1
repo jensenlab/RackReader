@@ -6,6 +6,12 @@ $py = (Get-Command py -ErrorAction SilentlyContinue)
 if (-not $py) { $py = Get-Command python -ErrorAction SilentlyContinue }
 if (-not $py) { throw "Python 3.10+ is required: install it from python.org (tick 'Add to PATH'), then run this again." }
 
+if (-not (Test-Path "$root\frontend\dist\index.html")) {
+    Write-Host "Note: frontend\dist is missing, so the service will only answer API calls. Use the RackReader.zip release (it includes the web app)."
+}
+$ver = & $py.Source -c "import sys; print('%d.%d' % sys.version_info[:2])"
+if ([version]$ver -lt [version]"3.10") { throw "Python $ver found; 3.10 or newer is required." }
+
 Write-Host "Setting up Python packages (a minute or two the first time)..."
 & $py.Source -m venv "$root\.venv"
 & "$root\.venv\Scripts\python.exe" -m pip install -q -r "$root\requirements.txt"

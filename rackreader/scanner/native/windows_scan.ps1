@@ -1,5 +1,6 @@
 # Windows scanner helper (WIA, built into Windows; nothing to install). Prints one JSON event per line, like macos_scan.swift.
 #   windows_scan.ps1 probe
+#   windows_scan.ps1 inspect          (what the driver exposes: property names, values, limits; for the first run on a new PC)
 #   windows_scan.ps1 scan -Dpi 300 -Out C:\path\scan.png [-Area x,y,w,h]   (inches)
 param([string]$Action = "probe", [int]$Dpi = 300, [string]$Out = "", [string]$Area = "")
 $ErrorActionPreference = "Stop"
@@ -13,6 +14,18 @@ try {
     if (-not $info) { Fail "none" "No scanner found. Check that it is plugged in and switched on." 5 }
     $name = [string]$info.Properties.Item("Name").Value
     if ($Action -eq "probe") { Emit @{ event = "ready"; name = $name }; exit 0 }
+
+    if ($Action -eq "inspect") {
+        $dev = $info.Connect()
+        foreach ($p in $dev.Properties) { Write-Host ("device  {0} = {1}" -f $p.Name, $p.Value) }
+        foreach ($p in $dev.Items.Item(1).Properties) {
+            $range = ""
+            if ($p.SubType -eq 1) { $range = "  range {0}..{1} step {2}" -f $p.SubTypeMin, $p.SubTypeMax, $p.SubTypeStep }
+            elseif ($p.SubType -eq 2) { $range = "  one of " + (($p.Values | ForEach-Object { $_ }) -join ", ") }
+            Write-Host ("item    {0} = {1}{2}" -f $p.Name, $p.Value, $range)
+        }
+        exit 0
+    }
 
     Emit @{ event = "found"; name = $name }
     $dev = $info.Connect()

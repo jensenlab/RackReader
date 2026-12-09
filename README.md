@@ -67,6 +67,9 @@ there under their barcodes; this tool creates nothing in CHESSInventory and mode
 installs the dependencies, checks that the barcode library loads, registers a logon task and waits until the service answers.
 The task starts at every logon, restarts on failure and keeps running on battery. Remove it with `install\uninstall-windows.ps1`.
 
+**Getting it onto the PC:** `install/package-release.sh` (on the Mac; needs Node) writes `release/RackReader.zip` with the web app
+built in, so the PC needs only Python. Pushing a `v*` tag builds the same zip as a GitHub release. Unzip it, then run the installer.
+
 Scanning uses WIA (built into Windows, nothing to install) through `rackreader/scanner/native/windows_scan.ps1`. The service has
 no console window, so its log is `%USERPROFILE%\RackReaderData\service.log`. **None of this has run on Windows yet**; the
 command-line handling, status caching and log redirection are covered by tests with a stand-in helper.
@@ -77,11 +80,14 @@ If something does not work, in order:
    the Microsoft Visual C++ Redistributable (x64) is missing: https://aka.ms/vs/17/release/vc_redist.x64.exe
 2. `powershell -File rackreader\scanner\native\windows_scan.ps1 probe` prints `{"event":"ready","name":...}` when WIA sees the
    scanner. "No scanner found" points at the driver or the cable; check that the scanner works in "Windows Fax and Scan".
-3. `powershell -File rackreader\scanner\native\windows_scan.ps1 scan -Dpi 300 -Out C:\temp\test.png` makes a test scan.
+3. `powershell -File rackreader\scanner\native\windows_scan.ps1 inspect` lists every property the driver exposes (with ranges and
+   allowed values). Run it first on a new PC: it shows whether 600 dpi, grayscale and a scan area are accepted. The service also
+   refuses a scan whose size does not match the requested area, saying that the driver ignored it.
+4. `powershell -File rackreader\scanner\native\windows_scan.ps1 scan -Dpi 300 -Out C:\temp\test.png` makes a test scan.
    If the image is the wrong size or colour, a property name in the helper does not match what the OpticBook driver exposes
    (the helper ignores properties a driver lacks, so this is the likeliest fix: print `$item.Properties` to see the names).
-4. Close any other scanning program (including Plustek's own software): WIA allows one at a time.
-5. The Pages site must reach `http://127.0.0.1:8000` from the browser; a security product that blocks localhost would stop it.
+5. Close any other scanning program (including Plustek's own software): WIA allows one at a time.
+6. The Pages site must reach `http://127.0.0.1:8000` from the browser; a security product that blocks localhost would stop it.
 
 ## How it works
 

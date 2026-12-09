@@ -30,3 +30,5 @@ scans/
 venv/
 __pycache__/
 data/
+build/
+release/

@@ -6,6 +6,8 @@ with a stand-in helper, but the WIA calls themselves have not run against a real
 import time
 from pathlib import Path
 
+import cv2
+
 from .base import Scanner, ScannerError, ScannerStatus, run_helper
 
 SCRIPT = Path(__file__).parent / "native" / "windows_scan.ps1"
@@ -47,4 +49,20 @@ class WindowsScanner(Scanner):
         saved = next((e["path"] for e in events if e.get("event") == "saved"), None)
         if not saved or not Path(saved).exists():
             raise ScannerError("failed", "the scanner finished but no image was produced")
+        if area:
+            self._check_size(Path(saved), dpi, area)
         return Path(saved)
+
+    @staticmethod
+    def _check_size(path, dpi, area):
+        """The helper skips any WIA property the driver rejects, so a refused scan area would quietly give the whole bed.
+        Calibration and the scan area both depend on it being honoured, so say so instead of reading the wrong picture."""
+        img = cv2.imread(str(path), cv2.IMREAD_UNCHANGED)
+        if img is None:
+            return
+        h, w = img.shape[:2]
+        want_w, want_h = area[2] * dpi, area[3] * dpi
+        if abs(w - want_w) > 0.03 * want_w + 20 or abs(h - want_h) > 0.03 * want_h + 20:
+            raise ScannerError("failed", f"the scanner returned {w}x{h} px but {int(want_w)}x{int(want_h)} px was asked for "
+                                         f"({area[2]}x{area[3]} in at {dpi} dpi): the driver did not accept the scan area or resolution. "
+                                         "Run windows_scan.ps1 inspect to see what it supports.")

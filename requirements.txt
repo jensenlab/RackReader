@@ -1,4 +1,5 @@
 numpy
+scipy  # dot finding in the grid decoder
 opencv-python-headless
 pylibdmtx
 setuptools<80  # pylibdmtx imports distutils

@@ -1,5 +1,9 @@
 import sys
 
+import cv2
+import numpy as np
+import pytest
+
 from rackreader.scanner import base, windows
 from rackreader.scanner.base import ScannerError
 
@@ -18,7 +22,8 @@ if sys.argv[1] == "probe":
     print(json.dumps({{"event": "ready", "name": "OpticBook"}}))
 else:
     out = sys.argv[sys.argv.index("-Out") + 1]
-    open(out, "wb").write(b"png")
+    import cv2, numpy as np
+    cv2.imwrite(out, np.zeros((11 * 300, 8 * 300), np.uint8))
     print(json.dumps({{"event": "saved", "path": out}}))
 '''))
     s = windows.WindowsScanner()
@@ -80,3 +85,18 @@ def test_service_without_console_streams_logs_to_a_file(tmp_path, monkeypatch):
     m.ensure_streams(tmp_path / "data")
     m.sys.stderr.write("hello\n")
     assert "hello" in (tmp_path / "data" / "service.log").read_text()
+
+
+def test_scan_that_ignores_the_requested_area_is_reported(tmp_path, monkeypatch):
+    monkeypatch.setattr(windows, "_cmd", fake_helper(tmp_path, '''
+import json, sys
+import cv2, numpy as np
+out = sys.argv[sys.argv.index("-Out") + 1]
+cv2.imwrite(out, np.zeros((11 * 300, 8 * 300), np.uint8))   # always the whole bed
+print(json.dumps({"event": "saved", "path": out}))
+'''))
+    s = windows.WindowsScanner()
+    assert s.scan(tmp_path / "a", "whole", 300, (0, 0, 8, 11)).exists()
+    with pytest.raises(ScannerError) as e:
+        s.scan(tmp_path / "b", "part", 300, (1, 1, 5, 4))
+    assert e.value.kind == "failed" and "inspect" in e.value.message
